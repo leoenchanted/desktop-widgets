@@ -157,6 +157,7 @@ export default function CanvasWorkspace({ bg, onBack }) {
   const sessionRef = useRef(null);
   const hostRetryCountRef = useRef(0);
   const gestureRef = useRef(null);
+  const resizePanFrameRef = useRef(null);
   const lastBlankClickRef = useRef(null);
   const spaceRef = useRef(false);
   const clockRef = useRef(0);
@@ -310,6 +311,36 @@ export default function CanvasWorkspace({ bg, onBack }) {
     return { x: (clientX - rect.left - current.x) / current.zoom, y: (clientY - rect.top - current.y) / current.zoom };
   }, []);
 
+  const updateTextResize = useCallback((gesture, clientX) => {
+    const width = Math.max(80, Math.round(screenToWorld(clientX, gesture.clientY).x - gesture.bounds.x));
+    const current = elementsRef.current.find(element => element.id === gesture.id);
+    if (!current || (current.wrapWidth === width && current.fixedWidth)) return;
+    commit({ ...gesture.before, wrapWidth: width, fixedWidth: true }, performance.now() - lastSendRef.current > 65);
+  }, [commit, screenToWorld]);
+
+  const startTextResizePan = useCallback(() => {
+    if (resizePanFrameRef.current !== null) return;
+    const tick = () => {
+      resizePanFrameRef.current = null;
+      const gesture = gestureRef.current;
+      if (gesture?.mode !== 'resize-text' || !gesture.moved) return;
+      const rect = stageRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const edge = 56;
+      const distance = rect.right - gesture.clientX;
+      if (distance >= edge || gesture.clientX < rect.left) return;
+      const strength = Math.min(1, Math.max(0, (edge - distance) / edge));
+      setViewState({ ...viewRef.current, x: viewRef.current.x - (2 + strength * 14) });
+      updateTextResize(gesture, gesture.clientX);
+      resizePanFrameRef.current = requestAnimationFrame(tick);
+    };
+    resizePanFrameRef.current = requestAnimationFrame(tick);
+  }, [setViewState, updateTextResize]);
+
+  useEffect(() => () => {
+    if (resizePanFrameRef.current !== null) cancelAnimationFrame(resizePanFrameRef.current);
+  }, []);
+
   const beginText = (element, isNew = false) => {
     textBeforeRef.current = isNew ? null : element;
     setEditingId(element.id);
@@ -374,7 +405,7 @@ export default function CanvasWorkspace({ bg, onBack }) {
     if (toolRef.current !== 'select' || spaceRef.current || event.button !== 0 || !hasSynced) return;
     event.stopPropagation();
     stageRef.current.setPointerCapture(event.pointerId);
-    gestureRef.current = { mode: element.type === 'text' ? 'resize-text' : 'resize', id: element.id, before: element, bounds: elementBounds(element) };
+    gestureRef.current = { mode: element.type === 'text' ? 'resize-text' : 'resize', id: element.id, before: element, bounds: elementBounds(element), clientX: event.clientX, clientY: event.clientY, startClientX: event.clientX, startClientY: event.clientY };
   };
 
   const handleStageMove = (event) => {
@@ -404,7 +435,15 @@ export default function CanvasWorkspace({ bg, onBack }) {
     const previous = elementsRef.current.find(element => element.id === gesture.id);
     if (!previous) return;
     let next;
-    if (gesture.mode === 'resize-text') next = { ...gesture.before, wrapWidth: Math.max(80, Math.round(point.x - gesture.bounds.x)), fixedWidth: true };
+    if (gesture.mode === 'resize-text') {
+      gesture.clientX = event.clientX;
+      gesture.clientY = event.clientY;
+      gesture.moved ||= Math.hypot(event.clientX - gesture.startClientX, event.clientY - gesture.startClientY) > 3;
+      if (!gesture.moved) return;
+      updateTextResize(gesture, event.clientX);
+      startTextResizePan();
+      return;
+    }
     else if (gesture.mode === 'resize') next = { ...gesture.before, x: gesture.bounds.x, y: gesture.bounds.y, w: Math.max(16, point.x - gesture.bounds.x), h: Math.max(16, point.y - gesture.bounds.y) };
     else if (previous.type === 'pen') {
       const last = previous.points.at(-1);
@@ -417,6 +456,10 @@ export default function CanvasWorkspace({ bg, onBack }) {
   const handleStageUp = (event) => {
     const gesture = gestureRef.current;
     if (!gesture) return;
+    if (resizePanFrameRef.current !== null) {
+      cancelAnimationFrame(resizePanFrameRef.current);
+      resizePanFrameRef.current = null;
+    }
     if (gesture.mode === 'marquee') {
       const distance = Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY);
       if (distance <= 6) {
@@ -447,7 +490,7 @@ export default function CanvasWorkspace({ bg, onBack }) {
         const after = gesture.before.map(element => elementsRef.current.find(current => current.id === element.id)).filter(Boolean).map(element => commit(element));
         remember(gesture.before, after);
       }
-    } else if (gesture.mode !== 'pan') {
+    } else if (gesture.mode !== 'pan' && !(gesture.mode === 'resize-text' && !gesture.moved)) {
       let after = elementsRef.current.find(element => element.id === gesture.id);
       if (after && gesture.mode === 'draw' && after.type !== 'pen' && Math.abs(after.w) + Math.abs(after.h) < 5) {
         after = commit({ ...after, w: after.type === 'line' ? 150 : 180, h: after.type === 'line' ? 0 : 110 });
@@ -666,7 +709,7 @@ export default function CanvasWorkspace({ bg, onBack }) {
         <label className="canvas-select-wrap"><span>字号</span><select aria-label="字号" value={selected?.fontSize || fontSize} onChange={event => { const value = Number(event.target.value); setFontSize(value); if (selected?.type === 'text') changeSelected({ fontSize: value }); }}><option value="20">20</option><option value="30">30</option><option value="42">42</option><option value="60">60</option></select></label>
         <label className="canvas-select-wrap"><span>行距</span><select aria-label="行距" value={selected?.lineHeight || lineHeight} onChange={event => { const value = Number(event.target.value); setLineHeight(value); if (selected?.type === 'text') changeSelected({ lineHeight: value }); }}><option value="1">1.0</option><option value="1.2">1.2</option><option value="1.4">1.4</option><option value="1.6">1.6</option><option value="1.8">1.8</option><option value="2">2.0</option></select></label>
         <div className="canvas-align-control" role="group" aria-label="文本对齐">{[{ value: 'left', label: '左对齐', Icon: FiAlignLeft }, { value: 'center', label: '居中对齐', Icon: FiAlignCenter }, { value: 'right', label: '右对齐', Icon: FiAlignRight }].map(({ value, label, Icon }) => <button key={value} className={(selected?.textAlign || textAlign) === value ? 'active' : ''} title={label} aria-label={label} aria-pressed={(selected?.textAlign || textAlign) === value} onClick={() => { setTextAlign(value); if (selected?.type === 'text') changeSelected({ textAlign: value }); }}><Icon /></button>)}</div>
-        {selected?.type === 'text' && <label className="canvas-select-wrap canvas-width-control"><span>框宽</span><input aria-label="文字框宽度" type="number" min="80" max="2000" step="10" value={Math.round(selected.wrapWidth || elementBounds(selected).w)} onChange={event => { const value = Number(event.target.value); if (value >= 80 && value <= 2000) changeSelected({ wrapWidth: value, fixedWidth: true }); }} /><span>px</span></label>}
+        {selected?.type === 'text' && <label className="canvas-select-wrap canvas-width-control"><span>框宽</span><input aria-label="文字框宽度" type="number" min="80" step="10" value={Math.round(selected.wrapWidth || elementBounds(selected).w)} onChange={event => { const value = Number(event.target.value); if (value >= 80 && Number.isFinite(value)) changeSelected({ wrapWidth: value, fixedWidth: true }); }} /><span>px</span></label>}
       </>}
       {propertyMode === 'shape' && <label className="canvas-select-wrap"><span>线宽</span><select aria-label="线宽" value={selected?.strokeWidth || strokeWidth} onChange={event => { const value = Number(event.target.value); setStrokeWidth(value); if (selected && selected.type !== 'text' && selected.type !== 'image') changeSelected({ strokeWidth: value }); }}><option value="2">细</option><option value="3">标准</option><option value="6">粗</option></select></label>}
       {propertyMode === 'image' && <span className="canvas-properties-hint">拖动边角调整图片</span>}

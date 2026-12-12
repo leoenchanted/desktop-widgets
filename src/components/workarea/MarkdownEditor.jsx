@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FaBookmark, FaCheck, FaDownload, FaPenNib, FaTrashAlt, FaUndo } from 'react-icons/fa';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { FaDownload, FaTrashAlt, FaUndo } from 'react-icons/fa';
+import { FiFileText, FiMoreHorizontal, FiZap } from 'react-icons/fi';
 import { useMarkdownStore } from '../../store/useMarkdownStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useDebounce } from '../../hooks/useDebounce';
-import DatePickerPopover from './DatePickerPopover';
-import StatsBar from './StatsBar';
+import MarkdownPreview from './MarkdownPreview';
+import { countActivityWords } from '../../api/activityApi';
 import TabBar from './TabBar';
 import MarkdownSearchPanel from './MarkdownSearchPanel';
 import MarkdownEditorSettingsPanel from './MarkdownEditorSettingsPanel';
@@ -12,17 +13,13 @@ import GlowingTextarea from './GlowingTextarea';
 import GlassPanel from '../ui/GlassPanel';
 import IconButton from '../ui/IconButton';
 import PanelHeader from '../ui/PanelHeader';
-import SegmentedControl from '../ui/SegmentedControl';
-import StatusPill from '../ui/StatusPill';
-import VditorWrapper from './VditorWrapper';
+const VditorWrapper = lazy(() => import('./VditorWrapper'));
 
 const MarkdownEditor = ({ todayKey }) => {
   const {
     content,
-    wordCount,
-    charCount,
     loading,
-    datesWithData,
+    dirty,
     pages,
     activePageId,
     setContent,
@@ -42,37 +39,18 @@ const MarkdownEditor = ({ todayKey }) => {
     setEditorGlowCaretEnabled,
     setEditorCaretGlowIntensity,
   } = useSettingsStore();
-  const debouncedContent = useDebounce(content, 500);
+  const debouncedPages = useDebounce(pages, 500);
   const [editorMode, setEditorMode] = useState('plain');
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [saveState, setSaveState] = useState('idle');
   const [clearedDraft, setClearedDraft] = useState(null);
-  const [contentBackup, setContentBackup] = useState({ pageId: activePageId, content: '' });
   const textareaRef = useRef(null);
   const hasEditedRef = useRef(false);
   const pendingSearchJumpRef = useRef(null);
-  const backupContent = contentBackup.pageId === activePageId ? contentBackup.content : '';
 
   useEffect(() => {
     setCurrentDate(todayKey);
   }, [setCurrentDate, todayKey]);
-
-  useEffect(() => {
-    if (content) {
-      let cancelled = false;
-      window.queueMicrotask(() => {
-        if (cancelled) return;
-        setContentBackup((current) => (
-          current.pageId === activePageId && current.content === content
-            ? current
-            : { pageId: activePageId, content }
-        ));
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    return undefined;
-  }, [activePageId, content]);
 
   useEffect(() => {
     hasEditedRef.current = false;
@@ -80,7 +58,7 @@ const MarkdownEditor = ({ todayKey }) => {
   }, [currentDate, fetchDates]);
 
   useEffect(() => {
-    if (!hasEditedRef.current || loading) return;
+    if (!dirty || loading || debouncedPages !== pages) return;
 
     let cancelled = false;
     saveContent()
@@ -94,7 +72,7 @@ const MarkdownEditor = ({ todayKey }) => {
     return () => {
       cancelled = true;
     };
-  }, [debouncedContent, loading, saveContent]);
+  }, [debouncedPages, dirty, loading, pages, saveContent]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -118,7 +96,6 @@ const MarkdownEditor = ({ todayKey }) => {
   };
 
   const handleTextareaChange = (e) => {
-    setContentBackup({ pageId: activePageId, content: e.target.value });
     handleChange(e.target.value);
   };
 
@@ -157,7 +134,6 @@ const MarkdownEditor = ({ todayKey }) => {
     if (!content || loading) return;
     setClearedDraft({ content, date: currentDate, pageId: activePageId });
     hasEditedRef.current = true;
-    setContentBackup({ pageId: activePageId, content: '' });
     setContent('');
     await persistAfterProgrammaticChange();
   };
@@ -249,139 +225,46 @@ const MarkdownEditor = ({ todayKey }) => {
         ? '保存失败'
         : saveState === 'saved'
           ? '已保存'
-          : '长期保留';
+          : '已自动保存';
 
   return (
-    <GlassPanel className="workspace-editor-panel relative flex h-full min-h-[520px] flex-col overflow-hidden" padded={false}>
-      <div className="relative z-10 px-5 pb-3 pt-5">
-        <PanelHeader
-          eyebrow="Markdown"
-          title="日记草稿"
-          icon={FaPenNib}
-          action={
-            <div className="os-editor-actions flex flex-wrap items-center justify-end gap-2">
-              <MarkdownSearchPanel
-                disabled={loading}
-                onBeforeSearch={handleBeforeDraftSearch}
-                onSelectResult={handleSearchResultSelect}
-              />
-              <MarkdownEditorSettingsPanel
-                disabled={loading}
-                glowCaretEnabled={editorGlowCaretEnabled}
-                glowIntensity={editorCaretGlowIntensity}
-                onGlowCaretEnabledChange={setEditorGlowCaretEnabled}
-                onGlowIntensityChange={setEditorCaretGlowIntensity}
-              />
-              <IconButton
-                icon={FaDownload}
-                onClick={handleExportTxt}
-                disabled={loading}
-                title="导出 TXT"
-                className="draft-toolbar-button h-9 w-9 text-white/55 disabled:opacity-40"
-              />
-              <IconButton
-                icon={FaTrashAlt}
-                onClick={handleClear}
-                disabled={loading || !content}
-                title="清空当前日期草稿"
-                className="draft-toolbar-button h-9 w-9 text-white/50 hover:text-[#ffd0d0] disabled:opacity-35"
-              />
-              <IconButton
-                icon={FaUndo}
-                onClick={handleUndoClear}
-                disabled={loading || !clearedDraft || clearedDraft.date !== currentDate || clearedDraft.pageId !== activePageId}
-                title="撤回清空"
-                className="draft-toolbar-button h-9 w-9 text-white/50 hover:text-[#bdf6d3] disabled:opacity-35"
-              />
-              <StatusPill
-                variant={saveState === 'error' ? 'warning' : 'success'}
-                className="min-w-[4.75rem] justify-center"
-              >
-                {saveState === 'saved' && <FaCheck className="mr-1.5" size={10} />}
-                {status}
-              </StatusPill>
-              <SegmentedControl
-                value={editorMode}
-                onChange={(newMode) => {
-                  if (newMode === 'markdown' && editorMode === 'plain') {
-                    if (backupContent && !content) {
-                      setContent(backupContent);
-                    }
-                  }
-                  setEditorMode(newMode);
-                }}
-                options={[
-                  { value: 'plain', label: '纯文本' },
-                  { value: 'markdown', label: 'Markdown' },
-                ]}
-              />
-            </div>
-          }
-        />
-      </div>
-
-      <div className="relative z-10 px-5 pb-3">
-        <DatePickerPopover
-          currentDate={currentDate}
-          onDateChange={setCurrentDate}
-          datesWithData={datesWithData}
-        />
-      </div>
-
-      <div className="relative z-10">
-        <TabBar
-          pages={pages}
-          activePageId={activePageId}
-          onSwitch={switchPage}
-          onAdd={addPage}
-          onRemove={removePage}
-          onRename={renamePage}
-        />
-      </div>
-
-      <div className="soft-divider" />
-
-      <div className="relative z-10 min-h-0 flex-1 overflow-hidden">
-        {loading ? (
-          <div className="relative z-10 flex h-full items-center justify-center text-sm text-white/35">
-            加载中...
+    <GlassPanel as="article" className="surface-card ws-panel journal-panel" data-slot="write" data-module="MarkdownEditor" padded={false}>
+      <PanelHeader workspace title="日记草稿" icon={FiFileText} action={
+        <div className="md-toolbar">
+          <button className={'icon-btn' + (editorGlowCaretEnabled ? ' is-active' : '')} type="button" aria-label="切换光标微光" title="切换光标微光" aria-pressed={editorGlowCaretEnabled} onClick={() => setEditorGlowCaretEnabled(!editorGlowCaretEnabled)}><FiZap size={13} /></button>
+          <div className="md-mode-seg" role="group" aria-label="日记模式">
+            <button type="button" className={editorMode === 'plain' ? 'is-on' : undefined} aria-pressed={editorMode === 'plain'} onClick={() => setEditorMode('plain')}>编辑</button>
+            <button type="button" className={editorMode === 'preview' ? 'is-on' : undefined} aria-pressed={editorMode === 'preview'} onClick={() => setEditorMode('preview')}>预览</button>
           </div>
-        ) : editorMode === 'markdown' ? (
-          <VditorWrapper
-            content={content}
-            onContentChange={handleChange}
-            glowCaretEnabled={editorGlowCaretEnabled}
-            glowIntensity={editorCaretGlowIntensity}
-            className="relative z-10 h-full w-full"
-          />
+          <div className="journal-tools">
+            <button className="icon-btn" type="button" title="更多日记工具" aria-label="更多日记工具" aria-expanded={toolsOpen} onClick={() => setToolsOpen(value => !value)}><FiMoreHorizontal size={15} /></button>
+            {toolsOpen && <div className="journal-tools-panel">
+              <MarkdownSearchPanel disabled={loading} onBeforeSearch={handleBeforeDraftSearch} onSelectResult={handleSearchResultSelect} />
+              <MarkdownEditorSettingsPanel disabled={loading} glowCaretEnabled={editorGlowCaretEnabled} glowIntensity={editorCaretGlowIntensity} onGlowCaretEnabledChange={setEditorGlowCaretEnabled} onGlowIntensityChange={setEditorCaretGlowIntensity} />
+              <IconButton icon={FaDownload} onClick={handleExportTxt} disabled={loading} title="导出 TXT" />
+              <IconButton icon={FaTrashAlt} onClick={handleClear} disabled={loading || !content} title="清空当前日期草稿" />
+              <IconButton icon={FaUndo} onClick={handleUndoClear} disabled={loading || !clearedDraft || clearedDraft.date !== currentDate || clearedDraft.pageId !== activePageId} title="撤回清空" />
+              <button className="ghost-btn" type="button" onClick={() => { setEditorMode(editorMode === 'markdown' ? 'plain' : 'markdown'); setToolsOpen(false); }}>富文本</button>
+            </div>}
+          </div>
+        </div>
+      } />
+
+      {pages.length > 0 && <div className="journal-tabs"><TabBar pages={pages} activePageId={activePageId} onSwitch={switchPage} onAdd={addPage} onRemove={removePage} onRename={renamePage} disabled={loading} /></div>}
+
+      <div className="ws-panel-body journal-body scroll-thin">
+        {loading ? <p className="panel-empty">加载中…</p> : editorMode === 'markdown' ? (
+          <Suspense fallback={<p className="panel-empty">正在打开富文本编辑器…</p>}><VditorWrapper content={content} onContentChange={handleChange} glowCaretEnabled={editorGlowCaretEnabled} glowIntensity={editorCaretGlowIntensity} className="h-full w-full" /></Suspense>
+        ) : editorMode === 'preview' ? (
+          <div className="md-preview">{content ? <MarkdownPreview content={content} /> : <p className="panel-empty">写下一段文字后，这里会显示预览。</p>}</div>
         ) : (
-          <GlowingTextarea
-            ref={textareaRef}
-            value={content || backupContent}
-            onChange={handleTextareaChange}
-            onKeyDown={handleTextareaKeyDown}
-            glowEnabled={editorGlowCaretEnabled}
-            glowIntensity={editorCaretGlowIntensity}
-            placeholder="写下你的记录..."
-            className="relative z-10 h-full w-full resize-none bg-transparent p-5 text-[15px] leading-8 text-white/86 outline-none placeholder-white/26 selection:bg-[#80bfff]/30 md:p-6 md:text-base"
-            spellCheck={false}
-          />
+          <GlowingTextarea ref={textareaRef} value={content} onChange={handleTextareaChange} onKeyDown={handleTextareaKeyDown}
+            glowEnabled={editorGlowCaretEnabled} glowIntensity={editorCaretGlowIntensity}
+            placeholder={'# 今天想记录点什么？\n\n支持 Markdown，切换右上角即可实时预览。'}
+            className="md-textarea scroll-thin" aria-label="日记草稿内容" spellCheck={false} />
         )}
       </div>
-
-      <div className="soft-divider" />
-      <div className="relative z-10 px-5 py-3">
-        <StatsBar
-          charCount={charCount}
-          wordCount={wordCount}
-          extra={
-            <span className="flex items-center gap-1.5">
-              <FaBookmark size={10} />
-              按日草稿
-            </span>
-          }
-        />
-      </div>
+      <div className="md-foot"><span aria-live="polite">{status}</span><span>{countActivityWords(content)} 字</span></div>
     </GlassPanel>
   );
 };

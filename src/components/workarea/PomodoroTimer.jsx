@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaBell, FaCheck, FaCog, FaPause, FaPlay, FaRedo, FaSeedling, FaVolumeUp } from 'react-icons/fa';
+import { FaBell, FaCheck, FaCog, FaRedo, FaSeedling, FaVolumeUp } from 'react-icons/fa';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import GlassPanel from '../ui/GlassPanel';
@@ -8,7 +8,7 @@ import PanelHeader from '../ui/PanelHeader';
 
 const RADIUS = 56;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-const DURATION_PRESETS = [1, 15, 25];
+const DURATION_PRESETS = [15, 25, 45, 60];
 
 const getNotificationPermission = () => {
   if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
@@ -168,25 +168,16 @@ const PomodoroTimer = ({ todayKey }) => {
   const formatTime = (m, s) => `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   const remainingSeconds = minutes * 60 + seconds;
   const totalSeconds = durationMinutes * 60;
-  const progress = totalSeconds > 0 ? 1 - remainingSeconds / totalSeconds : 0;
+  const progress = totalSeconds > 0 ? remainingSeconds / totalSeconds : 0;
 
   return (
-    <GlassPanel className={`workspace-fixed-panel relative flex flex-col overflow-hidden ${isRunning ? 'pomodoro-running' : ''}`}>
-      <PanelHeader
-        eyebrow="Focus"
-        title="番茄钟"
-        icon={FaSeedling}
-        action={(
-          <IconButton
-            ref={settingsButtonRef}
-            icon={FaCog}
-            onClick={() => setSettingsOpen((value) => !value)}
-            active={settingsOpen}
-            title="番茄钟设置"
-            className="h-9 w-9"
-          />
-        )}
-      />
+    <GlassPanel as="article" className="surface-card ws-panel focus-panel" data-module="PomodoroTimer" data-slot="focus" padded={false}>
+      <PanelHeader workspace title="专注番茄钟" icon={FaSeedling} action={
+        <div className="panel-actions">
+          <IconButton ref={settingsButtonRef} icon={FaCog} onClick={() => setSettingsOpen(value => !value)} active={settingsOpen} title="番茄钟设置" />
+          <span className="count-chip" title={focusMinutes + ' 分钟专注'}>今日 {sessionCount} 轮</span>
+        </div>
+      } />
 
       {settingsOpen && (
         <div ref={settingsPanelRef} className="pomodoro-settings-popover absolute right-4 top-14 z-30 w-[min(16rem,calc(100%-2rem))] p-3">
@@ -244,6 +235,10 @@ const PomodoroTimer = ({ todayKey }) => {
             </button>
           </div>
 
+          <label className="pomo-custom-duration">
+            自定义分钟数
+            <input type="number" min="1" max="120" value={durationMinutes} onChange={event => { if (event.target.value) setDuration(event.target.value); }} disabled={isRunning} title="自定义番茄钟分钟数" />
+          </label>
           {notificationStatus && (
             <div className="mt-2 rounded-lg border border-[#80bfff]/18 bg-[#80bfff]/10 px-2.5 py-2 text-[10px] leading-relaxed text-white/72">
               {notificationStatus}
@@ -252,97 +247,27 @@ const PomodoroTimer = ({ todayKey }) => {
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-[1fr_auto] items-center gap-2">
-        <div className="grid min-w-0 grid-cols-3 gap-1">
-          {DURATION_PRESETS.map((duration) => (
-            <button
-              key={duration}
-              onClick={() => setDuration(duration)}
-              disabled={isRunning}
-              className={`glass-control h-7 px-1 text-[11px] font-semibold ${
-                durationMinutes === duration ? 'border-[#9cc9ff]/34 bg-[#9cc9ff]/16 text-white' : 'text-white/48 hover:text-white'
-              } disabled:opacity-40`}
-              title={`${duration} 分钟`}
-            >
-              {duration}
-            </button>
-          ))}
-        </div>
-        <label className="glass-control flex h-7 w-[74px] items-center justify-center gap-1 px-1.5 text-[11px] text-white/46">
-          <input
-            type="number"
-            min="1"
-            max="120"
-            value={durationMinutes}
-            onChange={(event) => setDuration(event.target.value)}
-            disabled={isRunning}
-            className="w-8 bg-transparent text-center font-semibold text-white/78 outline-none disabled:opacity-40"
-            title="自定义番茄钟分钟数"
-          />
-          min
-        </label>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-3">
-        <div className="os-pomodoro-ring relative h-28 w-28">
-          <svg className="h-full w-full -rotate-90" viewBox="0 0 128 128">
-            <circle
-              cx="64"
-              cy="64"
-              r={RADIUS}
-              fill="none"
-              stroke="rgba(255,255,255,0.08)"
-              strokeWidth="7"
-            />
-            <circle
-              cx="64"
-              cy="64"
-              r={RADIUS}
-              fill="none"
-              stroke={isRunning ? '#7ee7ad' : 'rgba(128,191,255,0.72)'}
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeDasharray={CIRCUMFERENCE}
-              strokeDashoffset={CIRCUMFERENCE * (1 - progress)}
-              className="transition-all duration-1000 ease-linear"
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[1.65rem] font-semibold tracking-tight text-white">
-              {formatTime(minutes, seconds)}
-            </span>
-            <span className="mt-1 text-[11px] font-medium text-white/36">
-              {isRunning ? '专注中' : '准备开始'}
-            </span>
+      <div className="ws-panel-body">
+        <div className="pomo-wrap">
+          <div className={'pomo-ring-box' + (isRunning ? ' is-running' : '')}>
+            <svg className="pomo-svg" viewBox="0 0 128 128" aria-hidden="true">
+              <circle className="pomo-track" cx="64" cy="64" r={RADIUS} />
+              <circle className="pomo-progress" cx="64" cy="64" r={RADIUS} strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - progress)} />
+            </svg>
+            <div className="pomo-center">
+              <div className="pomo-digits">{formatTime(minutes, seconds)}</div>
+              <div className="pomo-sub">{isRunning ? '专注中' : '准备开始'}</div>
+            </div>
           </div>
-        </div>
-
-        <div className="mt-3 flex items-center gap-2.5">
-          <button
-            onClick={isRunning ? pause : start}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#80bfff]/22 text-white ring-1 ring-[#80bfff]/28 transition-all hover:bg-[#80bfff]/32 active:scale-95"
-            title={isRunning ? '暂停' : '开始'}
-          >
-            {isRunning ? <FaPause size={13} /> : <FaPlay size={13} className="ml-0.5" />}
-          </button>
-          <button
-            onClick={reset}
-            className="glass-control flex h-10 w-10 items-center justify-center text-white/58 hover:text-white"
-            title="重置"
-          >
-            <FaRedo size={13} />
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <div className="glass-panel-soft px-2 py-2 text-center">
-          <div className="text-base font-semibold text-white">{sessionCount}</div>
-          <div className="mt-0.5 text-[10px] font-medium text-white/35">今日完成</div>
-        </div>
-        <div className="glass-panel-soft px-2 py-2 text-center">
-          <div className="text-base font-semibold text-white">{focusMinutes}</div>
-          <div className="mt-0.5 text-[10px] font-medium text-white/35">专注分钟</div>
+          <div className="pomo-presets" role="group" aria-label="专注时长">
+            {DURATION_PRESETS.map(duration => (
+              <button key={duration} type="button" className={durationMinutes === duration ? 'is-on' : undefined} aria-pressed={durationMinutes === duration} onClick={() => setDuration(duration)} disabled={isRunning}>{duration}m</button>
+            ))}
+          </div>
+          <div className="pomo-actions">
+            <button className="pomo-main-btn" type="button" title={isRunning ? '暂停' : '开始'} onClick={isRunning ? pause : start}>{isRunning ? '暂停专注' : '开始专注'}</button>
+            <button className="icon-btn" type="button" onClick={reset} aria-label="重置" title="重置"><FaRedo size={13} /></button>
+          </div>
         </div>
       </div>
     </GlassPanel>

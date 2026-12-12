@@ -1,116 +1,36 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-} from '@dnd-kit/core';
-import {
-  SortableContext,
-  arrayMove,
-  rectSortingStrategy,
-  sortableKeyboardCoordinates,
-} from '@dnd-kit/sortable';
-import SortableItem from './SortableItem';
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { WIDGET_REGISTRY } from '../config/widgetRegistry';
+import SortableItem from './SortableItem';
 
-const SortableBoard = ({
-  items,
-  setItems,
-  onRemoveItem,
-  margin,
-  gridSize,
-  isEditMode,
-}) => {
-  const [isCompact, setIsCompact] = useState(() => window.innerWidth <= 720);
-  const boardRef = useRef(null);
-  const [availableColumns, setAvailableColumns] = useState(12);
+export default function SortableBoard({ items, setItems, onRemoveItem, isEditMode }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const actualGridSize = isCompact ? 112 : gridSize;
-  const actualMargin = isCompact ? 14 : margin;
 
-  useEffect(() => {
-    const board = boardRef.current;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width <= 0) return;
-      setAvailableColumns(Math.max(1, Math.floor((entry.contentRect.width + actualMargin) / (actualGridSize + actualMargin))));
-    });
-    observer.observe(board);
-    return () => observer.disconnect();
-  }, [actualGridSize, actualMargin]);
+  const resize = (id, size) => {
+    setItems(current => current.map(item => item.i === id ? { ...item, ...size } : item));
+  };
 
-  useEffect(() => {
-    const handleResize = () => setIsCompact(window.innerWidth <= 720);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const handleResizeItem = (id, size) => {
-    setItems((currentItems) => currentItems.map((item) => (
-      item.i === id ? { ...item, ...size } : item
-    )));
+  const reorder = ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    setItems(current => arrayMove(current, current.findIndex(item => item.i === active.id), current.findIndex(item => item.i === over.id)));
   };
 
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      onDragEnd={(event) => {
-        const { active, over } = event;
-        if (!over || active.id === over.id) return;
-
-        setItems((currentItems) => {
-          const oldIndex = currentItems.findIndex((item) => item.i === active.id);
-          const newIndex = currentItems.findIndex((item) => item.i === over.id);
-          return arrayMove(currentItems, oldIndex, newIndex);
-        });
-      }}
-    >
-      <SortableContext
-        items={items.map((item) => item.i)}
-        strategy={rectSortingStrategy}
-      >
-        <div
-          ref={boardRef}
-          className="grid justify-center"
-          style={{
-            gridTemplateColumns: `repeat(auto-fill, minmax(${actualGridSize}px, 1fr))`,
-            gridAutoRows: `${actualGridSize}px`,
-            gap: `${actualMargin}px`,
-          }}
-        >
-          {items.map((item) => {
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorder}>
+      <SortableContext items={items.map(item => item.i)} strategy={rectSortingStrategy}>
+        <div className={'bento-grid' + (isEditMode ? ' is-editing' : '')} data-module="SortableBoard">
+          {items.map(item => {
             const config = WIDGET_REGISTRY[item.type];
-            if (!config) return null;
-
-            return (
-              <SortableItem
-                key={item.i}
-                id={item.i}
-                widget={item}
-                config={config}
-                component={config.component}
-                isEditMode={isEditMode}
-                isCompact={isCompact}
-                availableColumns={availableColumns}
-                gridSize={actualGridSize}
-                margin={actualMargin}
-                onRemove={onRemoveItem}
-                onResize={handleResizeItem}
-              />
+            return config && (
+              <SortableItem key={item.i} widget={item} config={config} isEditMode={isEditMode} onRemove={onRemoveItem} onResize={resize} />
             );
           })}
         </div>
       </SortableContext>
     </DndContext>
   );
-};
-
-export default SortableBoard;
+}

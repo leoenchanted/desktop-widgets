@@ -160,25 +160,24 @@ npm run start
 
 ## 环境音控制器
 
-环境音组件是 `src/components/AmbientPlayer.jsx`，它不是音乐播放器。它应该作为 Header 的中间紧凑控件出现，位于时间/用户名区域和设置/添加按钮之间，并且保持页面几何居中，不要做成脱离布局的 fixed 悬浮层：
+环境音组件是 `src/components/AmbientPlayer.jsx`，它不是音乐播放器。它应该作为 Header 右侧的紧凑胶囊，居中位置留给组件区、工作区和无限画布导航，不要做成脱离布局的 fixed 悬浮层：
 
 - 不显示播放进度。
 - 不显示时长。
 - 不支持拖动进度。
 - 只保留环境音选择、播放/暂停、音量、静音和播放状态。
 - 环境音下拉选项必须是绝对定位浮层，不能撑开 Header 或把页面内容顶下去。
-- 播放状态指示不要使用方块或竖条跳动动画，避免在玻璃面板上出现黑边闪动；优先使用细胶囊或柔和点状状态。
+- 播放状态使用微音柱，以 transform 缩放反馈，遵从 prefers-reduced-motion。
 
 环境音配置：
 
 - 声音列表：`src/data/ambientSounds.js`
-- 白噪音、粉噪音、棕噪音：用 Web Audio API 在浏览器实时生成，不需要音频文件。
-- 雨声、海浪、风暴：读取本地短循环音频文件。
+- 白噪音、粉噪音、暖棕噪和微雨声：用 Web Audio API 在浏览器实时生成，不需要音频文件。
+- 海浪、风暴：通过更多环境音菜单读取本地短循环音频文件。
 
 本地音频文件位置：
 
 ```text
-public/audio/ambient/rain.mp3
 public/audio/ambient/ocean.mp3
 public/audio/ambient/storm.mp3
 ```

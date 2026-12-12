@@ -1,12 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import {
-  FaBolt,
-  FaBriefcase,
-  FaCoins,
-  FaHeart,
-  FaSpinner,
-  FaStar,
-} from 'react-icons/fa';
 import { getSetting, setSetting } from '../../data/localDb';
 
 const SIGNS = [
@@ -58,99 +50,41 @@ const makeDailyData = (signName) => {
   };
 };
 
-const ScoreRow = ({ icon, label, value, color }) => (
-  <div className="flex items-center text-sm">
-    <div className="flex w-6 justify-center">{icon}</div>
-    <div className="ml-2 w-10 text-xs text-white/58">{label}</div>
-    <div className="mx-3 h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-      <div
-        className={`h-full rounded-full transition-all duration-700 ${color}`}
-        style={{ width: `${value}%` }}
-      />
-    </div>
-    <div className="w-8 text-right text-xs text-white/62">{value}</div>
-  </div>
-);
-
-const HoroscopeWidget = () => {
-  const [sign, setSign] = useState('白羊座');
-  const [data, setData] = useState(null);
-
+export default function HoroscopeWidget() {
+  const [sign, setSign] = useState('天秤座');
   useEffect(() => {
-    let cancelled = false;
-
+    let active = true;
     (async () => {
       const stored = await getSetting('horoscopeSign');
-      const legacy = localStorage.getItem('glass_sign');
-      const nextSign = stored || legacy || '白羊座';
-      if (!stored && nextSign) await setSetting('horoscopeSign', nextSign);
-      if (!cancelled) setSign(nextSign);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+      if (active) setSign(stored || localStorage.getItem('glass_sign') || '天秤座');
+    })().catch(() => {});
+    return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setData(makeDailyData(sign));
-    }, 250);
-    setSetting('horoscopeSign', sign);
-    return () => clearTimeout(timer);
-  }, [sign]);
+  const data = makeDailyData(sign);
+  const rows = [
+    ['专注', data.scores.work],
+    ['灵感', data.scores.love],
+    ['运势', Math.round((data.scores.money + data.scores.health) / 2)],
+  ];
 
   return (
-    <div className="widget-content horoscope-widget flex h-full w-full min-h-0 flex-col p-4">
-      <div className="mb-2 flex flex-shrink-0 items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-white/54">
-        <FaStar size={12} />
-        星座运势
+    <>
+      <div className="widget-label">
+        <span>Fortune</span>
+        <select className="w-horo-select" aria-label="星座" value={sign} onChange={event => {
+          const value = event.target.value;
+          setSign(value);
+          void setSetting('horoscopeSign', value);
+        }}>
+          {SIGNS.map(item => <option key={item.val} value={item.val} title={item.date}>{item.val}</option>)}
+        </select>
       </div>
-
-      <select
-        value={sign}
-        onChange={(e) => setSign(e.target.value)}
-        className="mb-3 w-full cursor-pointer appearance-none rounded-2xl border border-white/12 bg-black/20 px-3 py-2 text-sm text-white outline-none transition-colors hover:bg-black/28"
-      >
-        {SIGNS.map((item) => (
-          <option key={item.val} value={item.val}>
-            {item.val} ({item.date})
-          </option>
+      <div className="w-horo-bars">
+        {rows.map(([label, value]) => (
+          <div className="w-horo-row" key={label}><span>{label}</span><div className="w-horo-track"><div className="w-horo-fill" style={{ transform: 'scaleX(' + value / 100 + ')' }} /></div><span>{value}</span></div>
         ))}
-      </select>
-
-      <div className="flex-1 overflow-y-auto pr-1 glass-scrollbar">
-        {!data ? (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-white/38">
-            <FaSpinner className="animate-spin" />
-            计算中...
-          </div>
-        ) : (
-          <div className="space-y-3 animate-fade-in">
-            <p className="text-sm leading-relaxed text-white/78">{data.summary}</p>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-2xl bg-white/8 p-3 text-center">
-                <span className="block text-[10px] text-white/34">幸运色</span>
-                <strong className="mt-1 block text-sm text-white">{data.luckyColor}</strong>
-              </div>
-              <div className="rounded-2xl bg-white/8 p-3 text-center">
-                <span className="block text-[10px] text-white/34">幸运数字</span>
-                <strong className="mt-1 block text-sm text-white">{data.luckyNumber}</strong>
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              <ScoreRow icon={<FaHeart className="text-[#ff9db5]" />} label="爱情" value={data.scores.love} color="bg-[#ff9db5]" />
-              <ScoreRow icon={<FaBriefcase className="text-[#80bfff]" />} label="事业" value={data.scores.work} color="bg-[#80bfff]" />
-              <ScoreRow icon={<FaCoins className="text-[#f8d77a]" />} label="财运" value={data.scores.money} color="bg-[#f8d77a]" />
-              <ScoreRow icon={<FaBolt className="text-[#7ee7ad]" />} label="健康" value={data.scores.health} color="bg-[#7ee7ad]" />
-            </div>
-          </div>
-        )}
       </div>
-    </div>
+      <p className="w-horo-tip" title={'幸运色 ' + data.luckyColor + ' · 幸运数字 ' + data.luckyNumber}>{data.summary}</p>
+    </>
   );
-};
-
-export default HoroscopeWidget;
+}

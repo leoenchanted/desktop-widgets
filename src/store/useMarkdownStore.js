@@ -11,11 +11,24 @@ export const useMarkdownStore = create((set, get) => ({
   wordCount: 0,
   charCount: 0,
   loading: false,
+  dirty: false,
   datesWithData: [],
   pages: [],
   activePageId: null,
 
   setCurrentDate: async (date = today()) => {
+    const { currentDate, dirty, loading, saveContent } = get();
+    if (loading) return;
+    if (currentDate !== date && dirty) {
+      set({ loading: true });
+      try {
+        await saveContent();
+      } catch (error) {
+        set({ loading: false });
+        console.error('Failed to save draft before changing the date', error);
+        return;
+      }
+    }
     await get().fetchContent(date);
   },
 
@@ -31,6 +44,7 @@ export const useMarkdownStore = create((set, get) => ({
         wordCount: entry.word_count || 0,
         charCount: entry.char_count || 0,
         loading: false,
+        dirty: false,
       });
     } catch {
       set({ loading: false });
@@ -54,6 +68,7 @@ export const useMarkdownStore = create((set, get) => ({
         wordCount: content.trim() ? content.trim().split(/\s+/).length : 0,
         charCount: content.length,
         loading: false,
+        dirty: false,
       });
       return { ...entry, activePageId: targetPageId, content };
     } catch (error) {
@@ -69,7 +84,7 @@ export const useMarkdownStore = create((set, get) => ({
     const updatedPages = pages.map((p) =>
       p.id === activePageId ? { ...p, content, updated_at: now() } : p,
     );
-    set({ content, wordCount, charCount, pages: updatedPages });
+    set({ content, wordCount, charCount, pages: updatedPages, dirty: true });
   },
 
   addPage: () => {
@@ -84,6 +99,7 @@ export const useMarkdownStore = create((set, get) => ({
     };
     set({
       pages: [...pages, newPage],
+      dirty: true,
       activePageId: newPage.id,
       content: '',
       wordCount: 0,
@@ -105,6 +121,7 @@ export const useMarkdownStore = create((set, get) => ({
     const nextPage = filtered.find((p) => p.id === nextActiveId) || filtered[0];
     set({
       pages: filtered,
+      dirty: true,
       activePageId: nextActiveId,
       content: nextPage?.content || '',
       wordCount: nextPage?.content?.trim() ? nextPage.content.trim().split(/\s+/).length : 0,
@@ -128,16 +145,16 @@ export const useMarkdownStore = create((set, get) => ({
     const { pages } = get();
     set({
       pages: pages.map((p) => (p.id === pageId ? { ...p, title } : p)),
+      dirty: true,
     });
   },
 
   saveContent: async () => {
     const { pages, activePageId, currentDate } = get();
     const entry = await markdownApi.save(currentDate, { pages, activePageId });
-    set({
-      wordCount: entry.word_count,
-      charCount: entry.char_count,
-    });
+    if (get().currentDate === currentDate && get().pages === pages) {
+      set({ wordCount: entry.word_count, charCount: entry.char_count, dirty: false });
+    }
     get().fetchDates();
     return entry;
   },

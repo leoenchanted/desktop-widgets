@@ -8,11 +8,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const REMINDER_DAYS = 7;
 
 function isOverdue(lastBackupAt) {
-  if (!lastBackupAt) return true;
+  if (!lastBackupAt) return false;
   return Date.now() - new Date(lastBackupAt).getTime() >= REMINDER_DAYS * DAY_MS;
 }
 
-const BackupReminder = ({ onOpenBackup }) => {
+const BackupReminder = ({ onOpenBackup, hidden = false }) => {
   const [visible, setVisible] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -20,13 +20,14 @@ const BackupReminder = ({ onOpenBackup }) => {
     let cancelled = false;
 
     (async () => {
-      const [lastBackupAt, snoozedAt] = await Promise.all([
+      const [lastBackupAt, snoozedAt, firstOpened] = await Promise.all([
         getSetting('lastBackupAt'),
         getSetting('backupReminderSnoozedAt'),
+        getSetting('backupReminderFirstOpenedAt'),
       ]);
-      if (!cancelled && snoozedAt !== today()) {
-        setVisible(isOverdue(lastBackupAt));
-      }
+      if (cancelled) return;
+      if (!firstOpened && !lastBackupAt) await setSetting('backupReminderFirstOpenedAt', new Date().toISOString());
+      if (!cancelled && snoozedAt !== today()) setVisible(isOverdue(lastBackupAt || firstOpened));
     })();
 
     return () => {
@@ -34,7 +35,7 @@ const BackupReminder = ({ onOpenBackup }) => {
     };
   }, []);
 
-  if (!visible) return null;
+  if (!visible || hidden) return null;
 
   const handleExport = async () => {
     setExporting(true);

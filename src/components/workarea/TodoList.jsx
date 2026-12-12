@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'framer-motion';
-import { FaCalendarTimes, FaPlus, FaSyncAlt, FaTasks, FaTrash } from 'react-icons/fa';
+import { FaCalendarTimes, FaPlus, FaSyncAlt, FaTrash } from 'react-icons/fa';
+import { FiCheckSquare } from 'react-icons/fi';
 import { useTodoStore } from '../../store/useTodoStore';
 import TodoItem from './TodoItem';
-import DatePickerPopover from './DatePickerPopover';
 import GlassPanel from '../ui/GlassPanel';
 import PanelHeader from '../ui/PanelHeader';
 import EmptyState from '../ui/EmptyState';
@@ -82,7 +82,6 @@ const TodoList = ({ todayKey }) => {
     items,
     currentDate,
     loading,
-    datesWithData,
     setCurrentDate,
     addTodo,
     addRepeatingTodo,
@@ -94,6 +93,8 @@ const TodoList = ({ todayKey }) => {
   } = useTodoStore();
 
   const [newText, setNewText] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [clearingDone, setClearingDone] = useState(false);
   const [pendingDeleteTodo, setPendingDeleteTodo] = useState(null);
 
   useEffect(() => {
@@ -109,7 +110,7 @@ const TodoList = ({ todayKey }) => {
     () => items.filter((item) => Boolean(item.completed)).length,
     [items],
   );
-  const progress = items.length ? Math.round((completedCount / items.length) * 100) : 0;
+  const visibleItems = items.filter(item => filter === 'all' || Boolean(item.completed) === (filter === 'done'));
   const trimmedNewText = newText.trim();
 
   const handleAdd = async () => {
@@ -125,8 +126,13 @@ const TodoList = ({ todayKey }) => {
     setNewText('');
   };
 
-  const handleDateChange = async (date) => {
-    await setCurrentDate(date);
+  const clearCompleted = async () => {
+    setClearingDone(true);
+    try {
+      for (const item of items.filter(todo => todo.completed)) await deleteTodo(item.id, 'single');
+    } finally {
+      setClearingDone(false);
+    }
   };
 
   const handleDeleteRequest = async (id) => {
@@ -154,89 +160,29 @@ const TodoList = ({ todayKey }) => {
   };
 
   return (
-    <GlassPanel className="todo-list-panel workspace-fixed-panel relative z-20 overflow-hidden" padded={false}>
-      <div className="todo-list-header px-4 pb-3 pt-4">
-        <PanelHeader
-          eyebrow="Todo"
-          title="任务清单"
-          icon={FaTasks}
-          action={
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/58">
-              {completedCount}/{items.length}
-            </span>
-          }
-        />
-
-        <div className="relative z-30 mt-4">
-          <DatePickerPopover
-            currentDate={currentDate}
-            onDateChange={handleDateChange}
-            datesWithData={datesWithData}
-          />
+    <GlassPanel as="article" className="surface-card ws-panel todo-panel" data-slot="tasks" data-module="TodoList" padded={false}>
+      <PanelHeader workspace title="任务清单" icon={FiCheckSquare} action={<span className="count-chip">{completedCount}/{items.length}</span>} />
+      <form className="todo-input-row" onSubmit={event => { event.preventDefault(); void handleAdd(); }}>
+        <input value={newText} onChange={event => setNewText(event.target.value)} placeholder="添加一件要完成的事…" aria-label="添加一个任务" autoComplete="off" />
+        <button className="todo-add-btn" type="submit" title="添加任务" aria-label="添加任务" disabled={!trimmedNewText || loading}><FaPlus size={11} /></button>
+        <button className="icon-btn todo-repeat-btn" type="button" title="添加每日重复任务" aria-label="添加每日重复任务" disabled={!trimmedNewText || loading} onClick={handleAddRepeating}><FaSyncAlt size={11} /></button>
+      </form>
+      <div className="todo-filter-bar">
+        <div className="todo-filter-tabs" role="group" aria-label="任务筛选">
+          {[['all', '全部'], ['active', '进行中'], ['done', '已完成']].map(([key, label]) => (
+            <button type="button" key={key} className={filter === key ? 'is-on' : undefined} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+          ))}
         </div>
-
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/8">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-[#9ae9bd] to-[#9cc9ff] transition-all duration-500"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-
-        <div className="mt-4 flex gap-2">
-          <input
-            value={newText}
-            onChange={(event) => setNewText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') handleAdd();
-            }}
-            placeholder="添加一个任务"
-            className="min-w-0 flex-1 rounded-2xl border border-white/12 bg-white/8 px-3 py-2 text-sm text-white/82 outline-none placeholder-white/28 transition-all focus:border-[#9cc9ff]/40 focus:bg-white/12 focus:ring-1 focus:ring-[#9cc9ff]/18"
-          />
-          <button
-            type="button"
-            onClick={handleAdd}
-            disabled={!trimmedNewText}
-            className="glass-control flex h-10 w-10 flex-shrink-0 items-center justify-center text-white/70 disabled:opacity-35"
-            title="添加任务"
-          >
-            <FaPlus size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={handleAddRepeating}
-            disabled={!trimmedNewText}
-            className="glass-control flex h-10 w-10 flex-shrink-0 items-center justify-center text-[#bcdcff] disabled:opacity-35"
-            title="添加每日重复任务"
-          >
-            <FaSyncAlt size={12} />
-          </button>
-        </div>
+        <button className="todo-clear" type="button" disabled={!completedCount || clearingDone || loading} onClick={clearCompleted}>清除已完成</button>
       </div>
-
-      <div className="todo-list-divider soft-divider" />
-
-      <div className="todo-list-scroll absolute bottom-0 left-0 right-0 overflow-y-scroll overscroll-contain p-2 glass-scrollbar">
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-white/35">
-            加载中...
-          </div>
-        ) : items.length === 0 ? (
-          <EmptyState title="今天还没有任务" icon={FaTasks} />
-        ) : (
-          <div className="space-y-1">
+      <div className="ws-panel-body todo-scroll scroll-thin">
+        {loading ? <p className="panel-empty">加载中…</p> : visibleItems.length ? (
+          <div className="todo-list">
             <AnimatePresence initial={false}>
-              {items.map((todo) => (
-                <TodoItem
-                  key={todo.id}
-                  todo={todo}
-                  onToggle={toggleTodo}
-                  onDelete={handleDeleteRequest}
-                  onUpdate={updateTodo}
-                />
-              ))}
+              {visibleItems.map(todo => <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={handleDeleteRequest} onUpdate={updateTodo} />)}
             </AnimatePresence>
           </div>
-        )}
+        ) : <EmptyState title={filter === 'all' ? '今天还没有任务' : '这里没有任务'} icon={FiCheckSquare} />}
       </div>
 
       <RepeatDeleteDialog

@@ -15,18 +15,16 @@ export const AMBIENT_SOUNDS = [
   },
   {
     id: 'brown',
-    label: '棕噪音',
+    label: '暖棕噪',
     shortLabel: 'Brown',
     type: 'generated',
     color: '#e7c99b',
   },
   {
     id: 'rain',
-    label: '雨声',
+    label: '微雨声',
     shortLabel: 'Rain',
-    type: 'sample',
-    src: '/audio/ambient/rain.mp3',
-    fileName: 'rain.mp3',
+    type: 'generated',
     color: '#9cc9ff',
   },
   {

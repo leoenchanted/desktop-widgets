@@ -32,8 +32,9 @@ guest.on('pageerror', error => pageErrors.push(`guest: ${error.message}`));
 
 try {
   await host.goto(base);
-  await host.locator('.os-unlock').click();
-  await host.getByRole('button', { name: '无限画布' }).first().click();
+  await host.getByRole('button', { name: /进入桌面/ }).click();
+  await host.locator('[data-module="LockScreen"]').waitFor({ state: 'hidden' });
+  await host.getByRole('navigation', { name: '主空间切换' }).getByRole('button', { name: '无限画布', exact: true }).click();
   await host.locator('.canvas-workspace').waitFor();
   await host.locator('.canvas-loading').waitFor({ state: 'hidden' });
   await host.getByRole('button', { name: '文字', exact: true }).click();
@@ -50,22 +51,22 @@ try {
   });
   assert.deepEqual(editorStyle, { resize: 'none', background: 'rgba(0, 0, 0, 0)', outline: 'none', border: 'none' });
   if (process.env.CANVAS_EDIT_SCREENSHOT_PATH) await host.screenshot({ path: process.env.CANVAS_EDIT_SCREENSHOT_PATH });
-  await host.locator('.canvas-title').click();
+  await host.locator('.canvas-hud-label').click();
   await host.locator('.canvas-back').click();
-  await host.getByRole('button', { name: '无限画布' }).first().click();
+  await host.getByRole('navigation', { name: '主空间切换' }).getByRole('button', { name: '无限画布', exact: true }).click();
   await host.locator('svg text').getByText('Canvas smoke test').waitFor();
   await host.getByRole('button', { name: '放大' }).click();
-  assert.equal(await host.locator('.canvas-bottom-right strong').textContent(), '125%');
+  assert.equal(await host.locator('.canvas-zoom-val').textContent(), '125%');
   await host.getByRole('button', { name: '缩小' }).click();
   await host.reload();
-  await host.locator('.os-unlock').click();
-  await host.getByRole('button', { name: '无限画布' }).first().click();
+  await host.getByRole('button', { name: /进入桌面/ }).click();
+  await host.locator('[data-module="LockScreen"]').waitFor({ state: 'hidden' });
+  await host.getByRole('navigation', { name: '主空间切换' }).getByRole('button', { name: '无限画布', exact: true }).click();
   await host.locator('svg text').getByText('Canvas smoke test').waitFor();
-  const textBox = await host.locator('svg text').getByText('Canvas smoke test').boundingBox();
-  await host.mouse.dblclick(textBox.x + 24, textBox.y + textBox.height / 2);
+  await host.locator('.canvas-element').filter({ hasText: 'Canvas smoke test' }).dblclick();
   await host.locator('.canvas-text-editor').waitFor();
   await host.locator('.canvas-text-editor').fill('Canvas smoke test');
-  await host.locator('.canvas-title').click();
+  await host.locator('.canvas-hud-label').click();
   await host.locator('.canvas-select-wrap select').first().selectOption('excalifont');
   assert.match(await host.locator('svg text').getByText('Canvas smoke test').locator('..').getAttribute('font-family'), /Excalifont/);
   await host.locator('.canvas-select-wrap select').first().selectOption('poppins');
@@ -77,13 +78,13 @@ try {
   assert.equal(fontLoaded, true);
   await host.locator('.canvas-colors button[aria-label="颜色 #a9d8f5"]').click();
   await host.getByRole('button', { name: '矩形' }).click();
-  assert.equal(await host.locator('.canvas-colors button.active').getAttribute('aria-label'), '颜色 #f6f7f5', 'Shape color must have a separate default');
+  assert.equal(await host.locator('.canvas-hud-top .swatch-btn.is-on').getAttribute('aria-label'), '随主题色', 'Shape color must have a separate default');
   await host.locator('.canvas-colors button[aria-label="颜色 #f3cda8"]').click();
   await host.getByRole('button', { name: '选择', exact: true }).click();
   const smokeText = host.locator('svg text').filter({ hasText: 'Canvas smoke test' });
   const selectedTextBox = await smokeText.boundingBox();
   await host.mouse.click(selectedTextBox.x + selectedTextBox.width / 2, selectedTextBox.y + selectedTextBox.height / 2);
-  assert.equal(await host.locator('.canvas-colors button.active').getAttribute('aria-label'), '颜色 #a9d8f5', 'Changing shape color must not change text color');
+  assert.equal(await host.locator('.canvas-colors button.is-on').getAttribute('aria-label'), '颜色 #a9d8f5', 'Changing shape color must not change text color');
   const smokeTextGroup = smokeText.locator('..');
   assert.equal(await host.getByRole('combobox', { name: '线宽' }).count(), 0, 'Text properties must not include shape stroke width');
   const textHandle = smokeTextGroup.locator('.canvas-text-resize-handle');
@@ -113,12 +114,13 @@ try {
   assert.equal(editedLayout.align, 'center');
   assert.ok(Number.parseFloat(editedLayout.lineHeight) >= 59, 'The editor must show the chosen line spacing');
   assert.ok(Math.abs(editedLayout.width - Number(await host.getByRole('spinbutton', { name: '文字框宽度' }).inputValue())) < 3, 'The editor must use the resized text width');
-  await host.locator('.canvas-title').click();
+  await host.locator('.canvas-hud-label').click();
   const savedTextWidth = Number(await host.getByRole('spinbutton', { name: '文字框宽度' }).inputValue());
-  await host.locator('.canvas-save-status').getByText('已保存在此浏览器').waitFor();
+  await host.locator('.canvas-hud-bottom-left').getByText('已保存在此浏览器').waitFor();
   await host.reload();
-  await host.locator('.os-unlock').click();
-  await host.getByRole('button', { name: '无限画布' }).first().click();
+  await host.getByRole('button', { name: /进入桌面/ }).click();
+  await host.locator('[data-module="LockScreen"]').waitFor({ state: 'hidden' });
+  await host.getByRole('navigation', { name: '主空间切换' }).getByRole('button', { name: '无限画布', exact: true }).click();
   await host.locator('svg text').getByText('Canvas smoke test').waitFor();
   const restoredText = host.locator('svg text').filter({ hasText: 'Canvas smoke test' });
   assert.equal(await restoredText.getAttribute('text-anchor'), 'middle', 'Text alignment must survive a reload');
@@ -129,7 +131,7 @@ try {
   await host.mouse.dblclick(600, 600);
   await host.locator('.canvas-text-editor').waitFor();
   await host.locator('.canvas-text-editor').fill('Direct text');
-  await host.locator('.canvas-title').click();
+  await host.locator('.canvas-hud-label').click();
   await host.locator('svg text').getByText('Direct text').waitFor();
   await host.keyboard.press('Control+d');
   assert.equal(await host.locator('svg text').getByText('Direct text').count(), 2);
@@ -147,7 +149,7 @@ try {
   assert.ok(textOverflow.top >= 150 && textOverflow.bottom <= 680, `Long text editor is obscured by canvas controls: ${JSON.stringify(textOverflow)}`);
   assert.ok(textOverflow.scrollable <= 2 || textOverflow.scrollTop > 0, `Long text caret is not visible: ${JSON.stringify(textOverflow)}`);
   if (process.env.CANVAS_LONG_TEXT_SCREENSHOT_PATH) await host.screenshot({ path: process.env.CANVAS_LONG_TEXT_SCREENSHOT_PATH });
-  await host.locator('.canvas-title').click();
+  await host.locator('.canvas-hud-label').click();
   const wrappedText = host.locator('svg text').filter({ hasText: longText.slice(0, 12) });
   assert.equal(await wrappedText.textContent(), longText);
   assert.ok(await wrappedText.locator('tspan').count() > 1, 'Long text must wrap after editing');
@@ -172,7 +174,7 @@ try {
   assert.equal(await guest.getByRole('combobox', { name: '线宽' }).count(), 1);
   const sharedRectangle = host.locator('.canvas-element > rect[stroke-linecap="round"]');
   await sharedRectangle.waitFor({ timeout: 20000 });
-  assert.equal(await guest.locator('.canvas-selection').first().evaluate(element => getComputedStyle(element).strokeDasharray), 'none');
+  assert.equal(await guest.locator('.canvas-selection').first().evaluate(element => getComputedStyle(element).strokeDasharray), '4px, 3px');
   await guest.keyboard.press('Control+z');
   await sharedRectangle.waitFor({ state: 'detached', timeout: 20000 });
   await guest.keyboard.press('Control+y');
@@ -197,8 +199,28 @@ try {
   });
   await guest.locator('.canvas-toolbox input[type="file"]').setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await host.locator('.canvas-element image').waitFor({ timeout: 20000 });
+
+  const guestTools = guest.getByRole('complementary', { name: '画布工具' });
+  await guestTools.getByRole('button', { name: '便签', exact: true }).click();
+  await guest.mouse.click(1120, 315);
+  const stickyEditor = guest.getByRole('textbox', { name: '编辑便签' });
+  await stickyEditor.fill('Shared sticky note');
+  await stickyEditor.press('Escape');
+  await host.locator('[data-canvas-sticky]').getByText('Shared sticky note').waitFor({ timeout: 20000 });
+
+  await guestTools.getByRole('button', { name: '分区', exact: true }).click();
+  await guest.mouse.move(982, 243);
+  await guest.mouse.down();
+  await guest.mouse.move(1259, 475, { steps: 10 });
+  await guest.mouse.up();
+  await guest.getByRole('textbox', { name: '分区名称' }).fill('Shared assets');
+  await guest.getByRole('textbox', { name: '分区备注' }).fill('Reference material');
+  await guest.getByRole('button', { name: '完成', exact: true }).click();
+  const sharedSection = host.locator('[data-canvas-section]').filter({ hasText: 'Shared assets' });
+  await sharedSection.getByText('Reference material').waitFor({ timeout: 20000 });
+
   for (const page of [host, guest]) {
-    const plaintextOnWire = await page.evaluate(() => window.__canvasWireFrames.some(frame => frame.includes('Canvas smoke test')));
+    const plaintextOnWire = await page.evaluate(() => window.__canvasWireFrames.some(frame => ['Canvas smoke test', 'Shared sticky note', 'Shared assets'].some(text => frame.includes(text))));
     assert.equal(plaintextOnWire, false, 'Canvas text must not appear in WebRTC data frames');
   }
   await host.locator('.canvas-back').click();
@@ -209,20 +231,22 @@ try {
   await host.locator('.canvas-connection-dot.hosting').waitFor({ timeout: 20000 });
   await guest.locator('.canvas-connection-dot.connected').waitFor({ timeout: 30000 });
   await mobile.goto(base);
-  await mobile.locator('.os-unlock').click();
-  const dockBounds = await mobile.locator('.os-dock').boundingBox();
+  await mobile.getByRole('button', { name: /进入桌面/ }).click();
+  await mobile.locator('[data-module="LockScreen"]').waitFor({ state: 'hidden' });
+  const dockBounds = await mobile.locator('.dock').boundingBox();
   assert.ok(dockBounds.x >= 0 && dockBounds.x + dockBounds.width <= 320, 'Mobile Dock must fit a 320px viewport');
-  await mobile.getByRole('button', { name: '无限画布' }).first().click();
+  await mobile.getByRole('navigation', { name: '主空间切换' }).getByRole('button', { name: '无限画布', exact: true }).click();
   await mobile.locator('.canvas-back').waitFor();
   await mobile.locator('.canvas-share-button').waitFor();
+  await mobile.locator('.canvas-loading').waitFor({ state: 'hidden' });
   await mobile.getByRole('button', { name: '文字', exact: true }).click();
-  await mobile.touchscreen.tap(220, 230);
+  await mobile.touchscreen.tap(150, 320);
   await mobile.locator('.canvas-text-editor').waitFor();
   await mobile.locator('.canvas-text-editor').fill('手机上输入较长的画布文字也应该可以继续查看和编辑。'.repeat(16));
   assert.ok(await mobile.locator('.canvas-text-editor').evaluate(element => element.scrollWidth - element.clientWidth <= 2 && (element.scrollHeight - element.clientHeight <= 2 || element.scrollTop > 0)), 'Mobile text editor must wrap and keep the caret visible');
   assert.equal(pageErrors.length, 0, pageErrors.join('\n'));
   if (process.env.CANVAS_SCREENSHOT_PATH) await host.screenshot({ path: process.env.CANVAS_SCREENSHOT_PATH });
-  console.log('Canvas smoke test passed: text layout, persistence, encrypted sharing, host reconnect, image transfer, undo and redo.');
+  console.log('Canvas smoke test passed: text layout, persistence, encrypted sharing, host reconnect, image transfer, sticky notes, sections, undo and redo.');
 } finally {
   await hostContext.close();
   await guestContext.close();

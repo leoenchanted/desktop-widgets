@@ -4,12 +4,14 @@ import {
   FaImage,
   FaQuoteLeft,
   FaStar,
+  FaTasks,
 } from 'react-icons/fa';
 import ClockWidget from '../components/widgets/ClockWidget';
 import QuoteWidget from '../components/widgets/QuoteWidget';
 import HoroscopeWidget from '../components/widgets/HoroscopeWidget';
 import ImageWidget from '../components/widgets/ImageWidget';
 import CalendarWidget from '../components/widgets/CalendarWidget';
+import TodoSnapshotWidget from '../components/widgets/TodoSnapshotWidget';
 
 export const WIDGET_REGISTRY = {
   clock: {
@@ -17,6 +19,7 @@ export const WIDGET_REGISTRY = {
     name: '数字时钟',
     icon: FaClock,
     component: ClockWidget,
+    columns: 4,
     defaultW: 2,
     defaultH: 1,
     minW: 2,
@@ -30,6 +33,7 @@ export const WIDGET_REGISTRY = {
     name: '月历',
     icon: FaCalendarAlt,
     component: CalendarWidget,
+    columns: 4,
     defaultW: 2,
     defaultH: 2,
     minW: 2,
@@ -43,6 +47,7 @@ export const WIDGET_REGISTRY = {
     name: '星座运势',
     icon: FaStar,
     component: HoroscopeWidget,
+    columns: 3,
     defaultW: 2,
     defaultH: 2,
     minW: 2,
@@ -56,6 +61,7 @@ export const WIDGET_REGISTRY = {
     name: '相框',
     icon: FaImage,
     component: ImageWidget,
+    columns: 5,
     defaultW: 3,
     defaultH: 2,
     minW: 2,
@@ -69,6 +75,7 @@ export const WIDGET_REGISTRY = {
     name: '每日引用',
     icon: FaQuoteLeft,
     component: QuoteWidget,
+    columns: 8,
     defaultW: 2,
     defaultH: 1,
     minW: 2,
@@ -76,6 +83,20 @@ export const WIDGET_REGISTRY = {
     maxW: 4,
     maxH: 3,
     category: '学习工具',
+  },
+  'todo-mini': {
+    id: 'todo-mini',
+    name: '待办速览',
+    icon: FaTasks,
+    component: TodoSnapshotWidget,
+    columns: 4,
+    defaultW: 2,
+    defaultH: 1,
+    minW: 2,
+    minH: 1,
+    maxW: 4,
+    maxH: 3,
+    category: '工作效率',
   },
 };
 

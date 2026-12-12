@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
+import { flushSync } from 'react-dom';
 import { FaExclamationTriangle, FaRedo } from 'react-icons/fa';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import LockScreen from './components/LockScreen';
@@ -18,11 +19,13 @@ import BackupReminder from './components/BackupReminder';
 import ChangelogPanel from './components/ChangelogPanel';
 import WallpaperPanel from './components/WallpaperPanel';
 import DomainMigrationWarning from './components/DomainMigrationWarning';
-import WorkspaceFxControl from './components/WorkspaceFxControl';
 import { useSettingsStore } from './store/useSettingsStore';
+import { useMarkdownStore } from './store/useMarkdownStore';
 import { useCommandPalette } from './hooks/useCommandPalette';
 import { useWindowControlsOverlay } from './hooks/useWindowControlsOverlay';
 import { useAutoBackup } from './hooks/useAutoBackup';
+import { useDesktopTheme } from './hooks/useDesktopTheme';
+import { useCardSheen } from './hooks/useCardSheen';
 import WorkArea from './components/workarea/WorkArea';
 import WorkspaceFxLayer from './components/workarea/WorkspaceFxLayer';
 import IconButton from './components/ui/IconButton';
@@ -33,41 +36,8 @@ import { readInvite } from './canvas/invite';
 
 const CanvasWorkspace = lazy(() => import('./components/CanvasWorkspace'));
 
-const DEFAULT_LAYOUT = normalizeWidgetLayout([
-  {
-    i: '1',
-    type: 'clock',
-    w: WIDGET_REGISTRY.clock.defaultW,
-    h: WIDGET_REGISTRY.clock.defaultH,
-  },
-  {
-    i: '2',
-    type: 'horoscope',
-    w: WIDGET_REGISTRY.horoscope.defaultW,
-    h: WIDGET_REGISTRY.horoscope.defaultH,
-  },
-  {
-    i: '3',
-    type: 'quote',
-    w: WIDGET_REGISTRY.quote.defaultW,
-    h: WIDGET_REGISTRY.quote.defaultH,
-  },
-  {
-    i: '4',
-    type: 'calendar',
-    w: WIDGET_REGISTRY.calendar.defaultW,
-    h: WIDGET_REGISTRY.calendar.defaultH,
-  },
-  {
-    i: '5',
-    type: 'image',
-    w: WIDGET_REGISTRY.image.defaultW,
-    h: WIDGET_REGISTRY.image.defaultH,
-  },
-]);
-
-const FIXED_GRID_SIZE = 140;
-const FIXED_MARGIN = 20;
+const DEFAULT_LAYOUT = [['1', 'clock'], ['3', 'quote'], ['4', 'calendar'], ['2', 'horoscope'], ['5', 'image']]
+  .map(([i, type]) => ({ i, type, w: WIDGET_REGISTRY[type].defaultW, h: WIDGET_REGISTRY[type].defaultH }));
 
 function legacyLayout() {
   try {
@@ -94,18 +64,21 @@ function App() {
   const [showGuide, setShowGuide] = useState(false);
   const [workView, setWorkView] = useState('all');
   const enterDesktopRef = useRef(null);
+  const canvasRef = useRef(null);
 
   const {
     bg,
+    ambience,
     isEditMode,
     initializeSettings,
     workspaceFxEnabled,
     workspaceFxMode,
     activeSection,
     setSection,
-    username,
   } = useSettingsStore();
   const cmdPalette = useCommandPalette(!locked);
+  const { theme, toggleTheme } = useDesktopTheme();
+  useCardSheen();
   useWindowControlsOverlay();
   useAutoBackup(dataReady);
 
@@ -155,19 +128,25 @@ function App() {
       }
 
       const normalizedLayout = normalizeWidgetLayout(layout);
-      if (JSON.stringify(normalizedLayout) !== JSON.stringify(layout)) {
+      const factoryIds = ['1', '2', '3', '4', '5'];
+      const isOldFactoryLayout = normalizedLayout.length === factoryIds.length && normalizedLayout.every((item, index) => {
+        const original = DEFAULT_LAYOUT.find(entry => entry.i === factoryIds[index]);
+        return item.i === original.i && item.type === original.type && item.w === original.w && item.h === original.h;
+      });
+      const nextLayout = isOldFactoryLayout ? DEFAULT_LAYOUT : normalizedLayout;
+      if (JSON.stringify(nextLayout) !== JSON.stringify(layout)) {
         shouldPersistLayout = true;
       }
 
       if (shouldPersistLayout) {
         await putRecord('widgets', {
           key: 'layout',
-          value: normalizedLayout,
+          value: nextLayout,
           updated_at: new Date().toISOString(),
         });
       }
       if (!cancelled) {
-        setItems(normalizedLayout);
+        setItems(nextLayout);
         setLayoutReady(true);
       }
     })().catch((error) => {
@@ -189,19 +168,6 @@ function App() {
       console.error('Failed to persist widget layout', error);
     });
   }, [items, layoutReady]);
-
-  useEffect(() => {
-    if (bg) {
-      document.body.style.backgroundImage = `url("${bg.replaceAll('"', '\\"')}")`;
-      document.body.style.backgroundSize = 'cover';
-      document.body.style.backgroundPosition = 'center';
-      document.body.style.backgroundAttachment = 'fixed';
-      document.body.style.backgroundColor = 'transparent';
-    } else {
-      document.body.style.backgroundImage = 'none';
-      document.body.style.backgroundColor = '#0a0f18';
-    }
-  }, [bg]);
 
   useEffect(() => {
     const handler = (event) => {
@@ -231,6 +197,21 @@ function App() {
     setShowPicker(false);
   };
 
+  const closeCanvas = () => {
+    if (readInvite()) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setCanvasOpen(false);
+  };
+
+  const selectSection = async (section) => {
+    if (section === 'canvas') {
+      setCanvasOpen(true);
+      return;
+    }
+    if (canvasOpen && canvasRef.current && !await canvasRef.current.saveBeforeExit()) return;
+    closeCanvas();
+    setSection(section);
+  };
+
   const openApp = (view) => {
     if (view === 'canvas') {
       setCanvasOpen(true);
@@ -238,19 +219,45 @@ function App() {
       return;
     }
     setWorkView(view);
-    setSection('work');
+    selectSection('work');
   };
-  const closeCanvas = () => {
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    setCanvasOpen(false);
-  };
-  const lockDesktop = () => {
+  const lockDesktop = async () => {
+    if (canvasOpen && canvasRef.current && !await canvasRef.current.saveBeforeExit()) return;
     cmdPalette.close();
     setShowPicker(false);
     setShowLaunchpad(false);
     setLocked(true);
   };
   const enterDesktop = () => { setLocked(false); };
+
+  const saveOpenDocuments = async () => {
+    if (canvasRef.current && !await canvasRef.current.saveBeforeExit()) throw new Error('当前画布保存失败');
+    const draft = useMarkdownStore.getState();
+    if (draft.dirty && !draft.loading) await draft.saveContent();
+  };
+
+  const prepareBackupImport = async () => {
+    await saveOpenDocuments();
+    if (canvasOpen) flushSync(closeCanvas);
+  };
+
+  const navigateByKey = useEffectEvent(event => {
+    if (locked || event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (cmdPalette.isOpen || showExportImport || showChangelog || showWallpaperPanel || showPicker || showLaunchpad || showGuide) return;
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    const section = { 1: 'widgets', 2: 'work', 3: 'canvas' }[event.key];
+    if (section) {
+      event.preventDefault();
+      void selectSection(section);
+    }
+  });
+
+  useEffect(() => {
+    const onKey = event => navigateByKey(event);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   if (!dataReady || !layoutReady || startupError) {
     return (
@@ -291,47 +298,54 @@ function App() {
     );
   }
 
+  const currentSection = canvasOpen ? 'canvas' : activeSection;
+  const wallpaperStyle = bg ? { '--desktop-wallpaper': 'url(' + JSON.stringify(bg) + ')' } : undefined;
   const widgetBoard = (
     <SortableBoard
       items={items}
       setItems={setItems}
       onRemoveItem={(id) => setItems((current) => current.filter((item) => item.i !== id))}
-      gridSize={FIXED_GRID_SIZE}
-      margin={FIXED_MARGIN}
       isEditMode={isEditMode}
     />
   );
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className={`app-shell os-shell min-h-screen w-full text-white ${locked ? 'is-locked' : 'is-unlocked'}`}>
-      <div className="pointer-events-none fixed inset-0 -z-10 bg-black/22" />
-      <WorkspaceFxLayer enabled={workspaceFxEnabled} mode={workspaceFxMode} scope="global" />
+    <div className="desktop-shell" data-section={currentSection}>
+      <div className="ambient-bg" data-wallpaper={ambience} style={wallpaperStyle} aria-hidden="true" />
+      {workspaceFxEnabled && <WorkspaceFxLayer enabled mode={workspaceFxMode} scope="global" />}
 
       <div inert={locked || undefined} aria-hidden={locked || undefined}>
-      <div className="app-content-layer" ref={enterDesktopRef} tabIndex={-1}>
+      <div className="desktop-content" ref={enterDesktopRef} tabIndex={-1}>
         <Header
-          onTogglePicker={() => setShowPicker((value) => !value)}
+          activeSection={currentSection}
+          onSelect={selectSection}
           onOpenWallpaper={() => setShowWallpaperPanel(true)}
-          showPicker={showPicker}
           onLaunchpad={() => setShowLaunchpad(true)}
+          onSearch={cmdPalette.open}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
 
-        <Layout widgetBoard={<DesktopHome count={items.length} onOpenApp={openApp} onAdd={() => setShowPicker(true)} onArrange={() => setItems(current => [...current].sort((a, b) => b.h - a.h || b.w - a.w))}>{widgetBoard}</DesktopHome>} workArea={<WorkArea view={workView} onViewChange={setWorkView} />} />
+        <Layout activeSection={currentSection} widgetBoard={<DesktopHome count={items.length} onOpenApp={openApp} onAdd={() => setShowPicker(true)} onArrange={() => setItems(current => [...current].sort((a, b) => b.h - a.h || b.w - a.w))}>{widgetBoard}</DesktopHome>} workArea={<WorkArea view={workView} onViewChange={setWorkView} visible={currentSection === 'work'} />} />
       </div>
 
-      {!locked && <BackupReminder onOpenBackup={() => setShowExportImport(true)} />}
+      {!locked && <BackupReminder hidden={currentSection !== 'widgets'} onOpenBackup={() => setShowExportImport(true)} />}
 
       {!locked && cmdPalette.isOpen && (
         <CommandPalette
           close={cmdPalette.close}
           onAddWidget={handleAddWidget}
           onOpenBackup={() => setShowExportImport(true)}
+          activeSection={currentSection}
+          onSelectSection={selectSection}
+          onOpenGuide={() => setShowGuide(true)}
+          onOpenPicker={() => setShowPicker(true)}
         />
       )}
 
       {!locked && showExportImport && (
-        <ExportImportPanel onClose={() => setShowExportImport(false)} />
+        <ExportImportPanel onClose={() => setShowExportImport(false)} onBeforeExport={saveOpenDocuments} onBeforeImport={prepareBackupImport} />
       )}
 
       {!locked && showChangelog && (
@@ -342,14 +356,13 @@ function App() {
         <WallpaperPanel onClose={() => setShowWallpaperPanel(false)} />
       )}
 
-      {!locked && showPicker && <DesktopDialog title="把喜欢的，放上桌面。" eyebrow="WIDGET LIBRARY" onClose={() => setShowPicker(false)}><WidgetPicker onAdd={config => { handleAddWidget(config); setSection('widgets'); }} /></DesktopDialog>}
-      {!locked && showLaunchpad && <Launchpad onClose={() => setShowLaunchpad(false)} onOpenApp={openApp} onWallpaper={() => setShowWallpaperPanel(true)} onBackup={() => setShowExportImport(true)} onWidgets={() => setShowPicker(true)} />}
+      {!locked && showPicker && <DesktopDialog title="组件库" onClose={() => setShowPicker(false)}><WidgetPicker onAdd={config => { handleAddWidget(config); selectSection('widgets'); }} /></DesktopDialog>}
+      {!locked && showLaunchpad && <Launchpad onClose={() => setShowLaunchpad(false)} onOpenApp={openApp} onWallpaper={() => setShowWallpaperPanel(true)} onBackup={() => setShowExportImport(true)} onWidgets={() => setShowPicker(true)} onHelp={() => setShowGuide(true)} />}
       {!locked && showGuide && <DesktopGuide onClose={() => setShowGuide(false)} onChangelog={() => setShowChangelog(true)} />}
-      <DesktopDock activeSection={activeSection} onSection={setSection} onLaunchpad={() => setShowLaunchpad(true)} onSearch={cmdPalette.open} onBackup={() => setShowExportImport(true)} onHelp={() => setShowGuide(true)} onLock={lockDesktop} onCanvas={() => openApp('canvas')} />
-      <div className="os-fx-tray"><WorkspaceFxControl /></div>
+      <DesktopDock activeSection={currentSection} onSection={selectSection} onSearch={cmdPalette.open} onBackup={() => setShowExportImport(true)} onLock={lockDesktop} />
       </div>
-      {!locked && canvasOpen && <Suspense fallback={<div className="canvas-route-loading">正在打开画布…</div>}><CanvasWorkspace key={canvasRouteKey} bg={bg} onBack={closeCanvas} /></Suspense>}
-      <AnimatePresence onExitComplete={() => { if (!canvasOpen && document.activeElement === document.body) enterDesktopRef.current?.focus({ preventScroll: true }); }}>{locked && <LockScreen key="lock" onEnter={enterDesktop} username={username} bg={bg} />}</AnimatePresence>
+      {!locked && canvasOpen && <Suspense fallback={<div className="canvas-route-loading">正在打开画布…</div>}><CanvasWorkspace ref={canvasRef} key={canvasRouteKey} onBack={closeCanvas} /></Suspense>}
+      <AnimatePresence onExitComplete={() => { if (!canvasOpen && document.activeElement === document.body) enterDesktopRef.current?.focus({ preventScroll: true }); }}>{locked && <LockScreen key="lock" onEnter={enterDesktop} />}</AnimatePresence>
       <DomainMigrationWarning />
     </div>
     </MotionConfig>

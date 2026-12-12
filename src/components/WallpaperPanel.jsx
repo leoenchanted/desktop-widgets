@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { FaImage, FaLink, FaTimes, FaUpload } from 'react-icons/fa';
+import { FaLink, FaUpload } from 'react-icons/fa';
 import { wallpaperApi } from '../api/wallpaperApi';
 import { useSettingsStore } from '../store/useSettingsStore';
-import IconButton from './ui/IconButton';
+import DesktopDialog from './ui/DesktopDialog';
+import WorkspaceFxControl from './WorkspaceFxControl';
 
 function normalizeWallpaperUrl(value) {
   const trimmed = value.trim();
@@ -27,7 +28,7 @@ function readAsDataUrl(file) {
 }
 
 const WallpaperPanel = ({ onClose }) => {
-  const { bg, setBg, setWallpaperAsset } = useSettingsStore();
+  const { bg, ambience, setAmbience, setBg, setWallpaperAsset } = useSettingsStore();
   const [urlInput, setUrlInput] = useState(() => (/^https?:/i.test(bg || '') ? bg : ''));
   const [status, setStatus] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -77,27 +78,23 @@ const WallpaperPanel = ({ onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center px-4 py-6" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/44 backdrop-blur-sm" />
-      <div
-        className="glass-panel relative max-h-[90dvh] w-full max-w-lg overflow-y-auto p-0 shadow-2xl animate-bubble glass-scrollbar"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-5">
-          <div>
-            <div className="panel-kicker flex items-center gap-2">
-              <FaImage size={11} />
-              Wallpaper
-            </div>
-            <h3 className="mt-2 text-lg font-semibold text-white">壁纸设置</h3>
-            <p className="mt-1 text-xs leading-5 text-white/42">
-              选一处喜欢的风景，也可以上传自己的照片，保存在当前浏览器。
-            </p>
-          </div>
-          <IconButton icon={FaTimes} onClick={onClose} title="关闭" className="h-9 w-9" />
-        </div>
-
-        <div className="grid gap-4 p-5">
+    <DesktopDialog title="背景氛围与主题" onClose={onClose}>
+      <div className="ambience-options" role="group" aria-label="桌面氛围">
+        {[
+          ['aurora', '柔和微光', '极淡蓝绿空间光晕'],
+          ['grid', '建筑点阵', '28px 的细点阵'],
+          ['warm', '暖纸余晖', '低饱和琥珀暖调'],
+          ['pure', '纯粹单色', '零干扰的纯色底'],
+        ].map(([id, label, description]) => (
+          <button key={id} className="quick-card" type="button" aria-pressed={!bg && ambience === id} onClick={() => { setAmbience(id); onClose(); }}>
+            <span><strong>{label}</strong><small>{description}</small></span>
+          </button>
+        ))}
+      </div>
+      <details className="appearance-advanced">
+        <summary>图片壁纸与背景特效</summary>
+        <div className="grid gap-4 pt-3">
+          <div className="appearance-fx"><span>全局背景特效</span><WorkspaceFxControl /></div>
           <div className="os-wallpaper-presets" aria-label="精选壁纸">
             {[['alpine', '远山 · 清晨'], ['dusk', '山谷 · 日落'], ['night', '深山 · 入夜']].map(([id, label]) => <button key={id} title={`使用${label}壁纸`} aria-pressed={bg === `/wallpapers/${id}.svg`} style={{ backgroundImage: `url(/wallpapers/${id}.svg)` }} onClick={() => { setBg(`/wallpapers/${id}.svg`); setUrlInput(''); setStatus(`已切换至${label}`); }}><span>{label}</span></button>)}
           </div>
@@ -166,13 +163,9 @@ const WallpaperPanel = ({ onClose }) => {
           <input ref={fileRef} type="file" hidden accept="image/*" onChange={handleUpload} />
         </div>
 
-        {status && (
-          <div className="mx-5 mb-5 rounded-2xl border border-white/10 bg-white/7 px-3 py-2 text-center text-xs font-medium text-white/52">
-            {status}
-          </div>
-        )}
-      </div>
-    </div>
+          {status && <p className="appearance-status" role="status">{status}</p>}
+      </details>
+    </DesktopDialog>
   );
 };
 

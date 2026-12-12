@@ -9,7 +9,12 @@ import {
 import { wallpaperApi } from '../api/wallpaperApi';
 import { DEFAULT_WORKSPACE_FX_MODE, WORKSPACE_FX_MODE_VALUES } from '../config/workspaceFxModes';
 
-const DEFAULT_BG = '/wallpapers/alpine.svg';
+const DEFAULT_BG = null;
+const DESKTOP_AMBIENCES = ['aurora', 'grid', 'warm', 'pure'];
+
+function preferredTheme() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function legacyValue(key) {
   try {
@@ -29,7 +34,9 @@ async function persistSetting(key, value) {
 
 export const useSettingsStore = create((set, get) => ({
   bg: DEFAULT_BG,
-  username: 'Guest',
+  username: 'Creator',
+  theme: preferredTheme(),
+  ambience: 'aurora',
   activeSection: 'widgets',
   isEditMode: false,
   initialized: false,
@@ -47,6 +54,8 @@ export const useSettingsStore = create((set, get) => ({
     const [
       storedBg,
       storedUser,
+      storedTheme,
+      storedAmbience,
       storedSection,
       storedWallpaperKind,
       storedWallpaperAssetId,
@@ -57,6 +66,8 @@ export const useSettingsStore = create((set, get) => ({
     ] = await Promise.all([
       getSetting('bg'),
       getSetting('username'),
+      getSetting('desktopTheme'),
+      getSetting('desktopAmbience'),
       getSetting('activeSection'),
       getSetting('wallpaperKind'),
       getSetting('wallpaperAssetId'),
@@ -66,8 +77,11 @@ export const useSettingsStore = create((set, get) => ({
       getSetting('editorCaretGlowIntensity', 1),
     ]);
 
-    let bg = storedBg || legacyValue('glass_bg') || DEFAULT_BG;
-    const username = storedUser || legacyValue('glass_user') || 'Guest';
+    const wasDefaultWallpaper = !storedWallpaperKind && storedBg === '/wallpapers/alpine.svg';
+    let bg = storedWallpaperKind === 'ambience' || wasDefaultWallpaper
+      ? DEFAULT_BG
+      : storedBg || legacyValue('glass_bg') || DEFAULT_BG;
+    const username = storedUser || legacyValue('glass_user') || 'Creator';
     const activeSection = storedSection || legacyValue('glass_section') || 'widgets';
     let wallpaperAssetId = storedWallpaperAssetId || null;
 
@@ -100,6 +114,8 @@ export const useSettingsStore = create((set, get) => ({
     set({
       bg,
       username,
+      theme: storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : preferredTheme(),
+      ambience: DESKTOP_AMBIENCES.includes(storedAmbience) ? storedAmbience : 'aurora',
       activeSection,
       wallpaperAssetId,
       storagePersisted,
@@ -124,6 +140,20 @@ export const useSettingsStore = create((set, get) => ({
     persistSetting('bg', null);
     persistSetting('wallpaperKind', 'asset');
     persistSetting('wallpaperAssetId', assetId);
+  },
+
+  setTheme: (theme) => {
+    set({ theme });
+    persistSetting('desktopTheme', theme);
+  },
+
+  setAmbience: (ambience) => {
+    if (!DESKTOP_AMBIENCES.includes(ambience)) return;
+    set({ ambience, bg: null, wallpaperAssetId: null });
+    persistSetting('desktopAmbience', ambience);
+    persistSetting('bg', null);
+    persistSetting('wallpaperKind', 'ambience');
+    persistSetting('wallpaperAssetId', null);
   },
 
   setUsername: (username) => {

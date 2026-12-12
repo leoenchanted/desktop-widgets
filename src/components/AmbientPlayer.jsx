@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  FaChevronDown,
-  FaPause,
-  FaPlay,
-  FaVolumeMute,
-  FaVolumeUp,
-} from 'react-icons/fa';
+import { FiVolume2, FiVolumeX } from 'react-icons/fi';
 import { AMBIENT_SOUNDS, getAmbientSound } from '../data/ambientSounds';
 import { getSetting, setSetting } from '../data/localDb';
 
@@ -39,6 +33,18 @@ function createNoiseBuffer(context, type) {
     return buffer;
   }
 
+  if (type === 'rain') {
+    let base = 0;
+    let drop = 0;
+    for (let index = 0; index < length; index += 1) {
+      const white = Math.random() * 2 - 1;
+      base = (base + 0.06 * white) / 1.06;
+      drop = Math.random() > 0.996 ? 0.22 : drop * 0.92;
+      data[index] = base * 1.4 + white * drop;
+    }
+    return buffer;
+  }
+
   if (type === 'brown') {
     let last = 0;
     for (let index = 0; index < length; index += 1) {
@@ -65,14 +71,7 @@ async function sampleExists(src) {
   }
 }
 
-const SoundBars = ({ active }) => (
-  <span
-    className={`ambient-wave ${active ? 'is-active' : ''}`}
-    aria-hidden="true"
-  />
-);
-
-const AmbientPlayer = ({ className = '' }) => {
+const AmbientPlayer = () => {
   const [selectedId, setSelectedId] = useState('white');
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [muted, setMuted] = useState(false);
@@ -108,7 +107,9 @@ const AmbientPlayer = ({ className = '' }) => {
 
   const ensureAudioContext = useCallback(() => {
     if (!contextRef.current) {
-      contextRef.current = new AudioContext();
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) throw new Error('当前浏览器不支持 WebAudio');
+      contextRef.current = new AudioContextClass();
       gainRef.current = contextRef.current.createGain();
       gainRef.current.connect(contextRef.current.destination);
     }
@@ -216,140 +217,55 @@ const AmbientPlayer = ({ className = '' }) => {
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, []);
 
-  const handleToggle = () => {
-    if (isPlaying) {
-      stopAll();
-      setIsPlaying(false);
-      return;
-    }
-    startPlayback();
+  const stop = () => {
+    stopAll();
+    setIsPlaying(false);
   };
 
-  const handleSelect = async (soundId) => {
+  const selectSound = (soundId) => {
     setSelectedId(soundId);
-    setExpanded(false);
-    if (isPlaying) {
-      stopAll();
-      setIsPlaying(false);
-      await startPlayback(soundId);
-    }
+    void startPlayback(soundId);
   };
 
   return (
-    <div
-      ref={panelRef}
-      className={`relative z-30 w-full ${className}`}
-    >
-      <div className="glass-panel ambient-player-panel overflow-visible rounded-2xl p-1.5 shadow-2xl">
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={handleToggle}
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-white/12 text-white/82 transition-all hover:bg-white/18 hover:text-white active:scale-95"
-            title={isPlaying ? '暂停环境音' : '播放环境音'}
-          >
-            {isPlaying ? <FaPause size={11} /> : <FaPlay size={11} className="ml-0.5" />}
-          </button>
-
-          <button
-            onClick={() => setExpanded((value) => !value)}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left transition-all hover:bg-white/8"
-            title="选择环境音"
-          >
-            <span
-              className="h-2 w-2 flex-shrink-0 rounded-full shadow-[0_0_14px_currentColor]"
-              style={{ backgroundColor: selectedSound.color, color: selectedSound.color }}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-semibold text-white/86">
-                {selectedSound.label}
-              </span>
-              <span className="block text-[9px] font-medium uppercase tracking-[0.14em] text-white/32">
-                Ambient
-              </span>
-            </span>
-            <SoundBars active={isPlaying} />
-            <FaChevronDown
-              size={10}
-              className={`flex-shrink-0 text-white/35 transition-transform ${expanded ? 'rotate-180' : ''}`}
-            />
-          </button>
-
-          <button
-            onClick={() => setMuted((value) => !value)}
-            className="hidden h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl text-white/48 transition-all hover:bg-white/8 hover:text-white sm:flex"
-            title={muted ? '取消静音' : '静音'}
-          >
-            {muted ? <FaVolumeMute size={13} /> : <FaVolumeUp size={13} />}
-          </button>
-
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={volume}
-            onChange={(event) => setVolume(Number(event.target.value))}
-            className="ambient-volume hidden w-16 sm:block"
-            style={{ '--ambient-level': `${volume * 100}%` }}
-            title="音量"
-          />
-        </div>
-
-        {expanded && (
-          <div className="glass-panel absolute left-1/2 top-[calc(100%+0.5rem)] z-50 w-[min(92vw,340px)] -translate-x-1/2 rounded-2xl p-1.5 shadow-2xl animate-bubble">
-            <div className="grid grid-cols-3 gap-1">
-              {AMBIENT_SOUNDS.map((sound) => (
-                <button
-                  key={sound.id}
-                  onClick={() => handleSelect(sound.id)}
-                  className={`rounded-xl px-2 py-2 text-left transition-all ${
-                    sound.id === selectedId
-                      ? 'bg-white/14 text-white'
-                      : 'text-white/50 hover:bg-white/8 hover:text-white/80'
-                  }`}
-                  title={sound.type === 'sample' ? `需要 ${sound.fileName}` : sound.label}
-                >
-                  <span
-                    className="mb-1 block h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: sound.color }}
-                  />
-                  <span className="block text-[11px] font-semibold">{sound.label}</span>
-                  <span className="mt-0.5 block text-[10px] text-white/28">
-                    {sound.type === 'generated' ? '实时生成' : '本地循环'}
-                  </span>
-                </button>
+    <div className="ambient-control" ref={panelRef} data-module="AmbientPlayer" onKeyDown={event => {
+      if (event.key === 'Escape' && expanded) {
+        event.stopPropagation();
+        setExpanded(false);
+        panelRef.current?.querySelector('button')?.focus();
+      }
+    }}>
+      <button className={'ambient-pill' + (isPlaying ? ' is-playing' : '')} type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} aria-label="环境音控制" title="环境音控制">
+        <span className="eq-bars" aria-hidden="true"><span /><span /><span /></span>
+        <span>{isPlaying ? selectedSound.label : '环境音'}</span>
+      </button>
+      {expanded && (
+        <div className="popover-panel ambient-popover" aria-label="环境音">
+          <div className="ambient-popover-head">
+            <strong>环境白噪音</strong>
+            <button className="ghost-btn" type="button" onClick={stop} disabled={!isPlaying}>停止</button>
+          </div>
+          <div className="ambient-options">
+            {AMBIENT_SOUNDS.filter(sound => sound.type === 'generated').map(sound => (
+              <button key={sound.id} className={'ghost-btn is-outline' + (isPlaying && selectedId === sound.id ? ' is-primary' : '')} type="button" onClick={() => selectSound(sound.id)} aria-pressed={isPlaying && selectedId === sound.id}>{sound.label}</button>
+            ))}
+          </div>
+          <div className="ambient-popover-volume">
+            <button className="icon-btn" type="button" onClick={() => setMuted(value => !value)} title={muted ? '取消静音' : '静音'} aria-label={muted ? '取消静音' : '静音'}>{muted ? <FiVolumeX size={14} /> : <FiVolume2 size={14} />}</button>
+            <label htmlFor="ambient-volume">音量</label>
+            <input id="ambient-volume" type="range" min="0" max="1" step="0.02" value={volume} onChange={event => setVolume(Number(event.target.value))} />
+          </div>
+          <details className="ambient-extra">
+            <summary>更多环境音</summary>
+            <div className="ambient-options">
+              {AMBIENT_SOUNDS.filter(sound => sound.type === 'sample').map(sound => (
+                <button key={sound.id} className={'ghost-btn is-outline' + (isPlaying && selectedId === sound.id ? ' is-primary' : '')} type="button" onClick={() => selectSound(sound.id)}>{sound.label}</button>
               ))}
             </div>
-
-            <div className="mt-1.5 flex items-center gap-2.5 border-t border-white/10 px-1 pt-1.5 sm:hidden">
-              <button
-                onClick={() => setMuted((value) => !value)}
-                className="glass-control flex h-9 w-9 flex-shrink-0 items-center justify-center text-white/58"
-                title={muted ? '取消静音' : '静音'}
-              >
-                {muted ? <FaVolumeMute size={13} /> : <FaVolumeUp size={13} />}
-              </button>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={volume}
-                onChange={(event) => setVolume(Number(event.target.value))}
-                className="ambient-volume min-w-0 flex-1"
-                style={{ '--ambient-level': `${volume * 100}%` }}
-                title="音量"
-              />
-            </div>
-          </div>
-        )}
-
-        {message && (
-          <div className="absolute left-1/2 top-[calc(100%+0.5rem)] z-50 w-[min(92vw,340px)] -translate-x-1/2 rounded-xl border border-[#f1cf75]/18 bg-[#2a210d]/90 px-3 py-2 text-xs leading-5 text-[#ffe5a3] shadow-2xl backdrop-blur-xl">
-            {message}
-          </div>
-        )}
-      </div>
+          </details>
+          {message && <p className="ambient-error" role="status">{message}</p>}
+        </div>
+      )}
     </div>
   );
 };

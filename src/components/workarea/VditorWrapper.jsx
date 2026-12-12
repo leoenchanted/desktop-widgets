@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Vditor from 'vditor';
+import { useSettingsStore } from '../../store/useSettingsStore';
 import 'vditor/dist/index.css';
 
 const VditorWrapper = ({
@@ -17,6 +18,7 @@ const VditorWrapper = ({
   const frameRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const [ready, setReady] = useState(false);
+  const theme = useSettingsStore(state => state.theme);
   const [typing, setTyping] = useState(false);
   const [caret, setCaret] = useState({ left: 0, top: 0, height: 32, visible: false });
 
@@ -88,7 +90,7 @@ const VditorWrapper = ({
     try {
       instance = new Vditor(containerRef.current, {
         mode: 'wysiwyg',
-        theme: 'dark',
+        theme: useSettingsStore.getState().theme === 'dark' ? 'dark' : 'classic',
         cache: { enable: false },
         placeholder: '输入 Markdown 内容，即时预览...',
         height: '100%',
@@ -135,6 +137,10 @@ const VditorWrapper = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (ready) vditorRef.current?.setTheme(theme === 'dark' ? 'dark' : 'classic', theme === 'dark' ? 'dark' : 'light');
+  }, [ready, theme]);
 
   useEffect(() => {
     const vd = vditorRef.current;

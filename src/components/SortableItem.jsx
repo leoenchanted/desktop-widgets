@@ -1,145 +1,79 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { FaExpandAlt, FaTimes } from 'react-icons/fa';
+import { useEffect, useRef, useState } from 'react';
+import { FiMaximize2, FiX } from 'react-icons/fi';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
-const SortableItem = ({
-  id,
-  widget,
-  config,
-  component: Component,
-  isEditMode,
-  isCompact,
-  availableColumns = 12,
-  gridSize,
-  margin,
-  onRemove,
-  onResize,
-}) => {
-  const [isResizing, setIsResizing] = useState(false);
-  const resizeStartRef = useRef(null);
-  const resizeCleanupRef = useRef(null);
-  useEffect(() => () => resizeCleanupRef.current?.(), []);
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    isDragging,
-  } = useSortable({
+export default function SortableItem({ widget, config, isEditMode, onRemove, onResize }) {
+  const { i: id, w, h, type } = widget;
+  const { component: Component, defaultW, minW, minH, maxW, maxH, columns } = config;
+  const span = Math.max(2, Math.min(12, columns + 2 * (w - defaultW)));
+  const [resizing, setResizing] = useState(false);
+  const resizeCleanup = useRef(null);
+  useEffect(() => () => resizeCleanup.current?.(), []);
+
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
-    disabled: !isEditMode || isResizing,
+    disabled: !isEditMode || resizing,
   });
 
-  const minW = config.minW || 1;
-  const minH = config.minH || 1;
-  const maxW = config.maxW || 6;
-  const maxH = config.maxH || 5;
-  const effectiveW = Math.min(widget.w, isCompact ? 2 : availableColumns, availableColumns);
-  const effectiveH = isCompact ? Math.min(widget.h, 2) : widget.h;
-
-  const style = {
-    transform: CSS.Translate.toString(transform),
-    transition: isDragging
-      ? 'none'
-      : 'transform 0.36s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.24s ease, border-color 0.24s ease',
-    gridColumn: `span ${effectiveW}`,
-    gridRow: `span ${effectiveH}`,
-    zIndex: isDragging ? 999 : 'auto',
+  const cycleSize = () => {
+    if (matchMedia('(max-width: 820px)').matches) {
+      onResize(id, { w, h: h < maxH ? h + 1 : minH });
+    } else {
+      onResize(id, { w: w < maxW ? w + 1 : minW, h });
+    }
   };
 
   const startResize = (event) => {
     event.preventDefault();
     event.stopPropagation();
-    setIsResizing(true);
-    resizeStartRef.current = {
-      x: event.clientX,
-      y: event.clientY,
-      w: widget.w,
-      h: widget.h,
-    };
-
-    const step = gridSize + margin;
-    const handlePointerMove = (moveEvent) => {
-      const start = resizeStartRef.current;
-      if (!start) return;
-      const deltaW = Math.round((moveEvent.clientX - start.x) / step);
-      const deltaH = Math.round((moveEvent.clientY - start.y) / step);
-      const nextW = Math.max(minW, Math.min(maxW, start.w + deltaW));
-      const nextH = Math.max(minH, Math.min(maxH, start.h + deltaH));
+    setResizing(true);
+    const { clientX, clientY } = event;
+    const card = event.currentTarget.closest('.widget-item');
+    const grid = getComputedStyle(card.parentElement);
+    const columnStep = (Number.parseFloat(grid.gridTemplateColumns) + Number.parseFloat(grid.columnGap)) * 2;
+    const rowStep = Number.parseFloat(grid.gridAutoRows) + Number.parseFloat(grid.rowGap);
+    const move = (pointer) => {
+      const nextW = Math.max(minW, Math.min(maxW, w + Math.round((pointer.clientX - clientX) / columnStep)));
+      const nextH = Math.max(minH, Math.min(maxH, h + Math.round((pointer.clientY - clientY) / rowStep)));
       onResize(id, { w: nextW, h: nextH });
     };
-
-    const handlePointerUp = () => {
-      resizeStartRef.current = null;
-      setIsResizing(false);
-      resizeCleanupRef.current?.();
-      resizeCleanupRef.current = null;
+    const finish = () => {
+      resizeCleanup.current?.();
+      resizeCleanup.current = null;
+      setResizing(false);
     };
-
-    resizeCleanupRef.current = () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
+    resizeCleanup.current = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
     };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerUp);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   };
 
   return (
-    <div
+    <article
       ref={setNodeRef}
-      style={style}
+      className={['surface-card widget-item', type === 'image' && 'is-photo', isDragging && 'is-dragging'].filter(Boolean).join(' ')}
+      data-widget={type}
+      style={{ '--widget-span': span, '--widget-rows': h, transform: CSS.Translate.toString(transform), transition: isDragging ? undefined : transition }}
       {...(isEditMode ? attributes : {})}
       {...(isEditMode ? listeners : {})}
-      className={`group relative h-full ${
-        isDragging ? 'z-50 scale-[0.985] cursor-grabbing opacity-90' : ''
-      } ${isEditMode && !isDragging && !isResizing ? 'cursor-grab hover:scale-[1.01]' : ''} ${
-        isResizing ? 'select-none' : ''
-      }`}
     >
-      <div
-        className={`glass-panel relative flex h-full w-full flex-col overflow-hidden rounded-[28px] p-0 transition-all duration-300 ease-apple ${
-          !isDragging ? 'hover:-translate-y-1 hover:border-white/30 hover:bg-white/12' : ''
-        } widget-card`}
-      >
-        <div inert={isEditMode || undefined} className="h-full min-h-0 w-full">
-          <Component widget={widget} widgetId={id} />
-        </div>
-        {isEditMode && <div className="absolute inset-0 z-30 bg-transparent" />}
+      <div className="widget-body" inert={isEditMode || undefined}>
+        <Component widget={widget} widgetId={id} />
       </div>
-
       {isEditMode && (
         <>
-          <div className="absolute -right-2 -top-2 z-50 animate-bubble">
-            <button
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemove(id);
-              }}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-[#ff8d8d] text-white shadow-lg transition-all duration-200 hover:scale-110"
-              title="删除组件"
-            >
-              <FaTimes size={10} />
-            </button>
+          <div className="widget-edit-controls" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+            <button className="widget-ctrl-btn" type="button" title="切换组件尺寸" aria-label="切换组件尺寸" onClick={cycleSize}><FiMaximize2 size={13} /></button>
+            <button className="widget-ctrl-btn is-danger" type="button" title="删除组件" aria-label="删除组件" onClick={() => onRemove(id)}><FiX size={15} /></button>
           </div>
-
-          {!isCompact && (
-            <button
-              onPointerDown={startResize}
-              className="absolute -bottom-2 -right-2 z-50 flex h-8 w-8 cursor-nwse-resize items-center justify-center rounded-full border border-white/18 bg-[#9cc9ff]/80 text-white shadow-lg backdrop-blur-xl transition-all hover:scale-110"
-              title={`拖拽调整大小，最小 ${minW}x${minH}`}
-            >
-              <FaExpandAlt size={11} />
-            </button>
-          )}
+          <button className="widget-resize-grip" type="button" title="拖拽调整大小" aria-label="拖拽调整大小" onPointerDown={startResize} />
         </>
       )}
-    </div>
+    </article>
   );
-};
-
-export default SortableItem;
+}

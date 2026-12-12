@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { FiEdit3, FiCheckSquare, FiClock, FiBookmark, FiActivity, FiImage, FiDownload, FiPlus, FiSearch, FiArrowUpRight, FiPenTool } from 'react-icons/fi';
+import { FiEdit3, FiCheckSquare, FiClock, FiBookmark, FiActivity, FiImage, FiDownload, FiPlus, FiSearch, FiArrowUpRight, FiPenTool, FiHelpCircle } from 'react-icons/fi';
 import DesktopDialog from './ui/DesktopDialog';
 
-export default function Launchpad({ onClose, onOpenApp, onWallpaper, onBackup, onWidgets }) {
+export default function Launchpad({ onClose, onOpenApp, onWallpaper, onBackup, onWidgets, onHelp }) {
   const [query, setQuery] = useState('');
   const apps = [
     { id: 'canvas', Icon: FiPenTool, label: '无限画布', description: '写字、贴图、一起构思', color: 'mint' },
@@ -13,6 +13,7 @@ export default function Launchpad({ onClose, onOpenApp, onWallpaper, onBackup, o
     { id: 'activity', Icon: FiActivity, label: '活动热力图', description: '看见每一天的积累', color: 'mint' },
     { id: 'wallpaper', Icon: FiImage, label: '壁纸', description: '换一种心情', color: 'blue', action: onWallpaper },
     { id: 'backup', Icon: FiDownload, label: '备份与恢复', description: '把珍贵的记录带走', color: 'mint', action: onBackup },
+    { id: 'help', Icon: FiHelpCircle, label: '使用指南', description: '查看功能和快捷键', color: 'slate', action: onHelp },
     { id: 'widgets', Icon: FiPlus, label: '组件库', description: '布置你的私人桌面', color: 'slate', action: onWidgets },
   ];
   const filtered = apps.filter(app => `${app.label} ${app.description} ${app.id}`.toLowerCase().includes(query.toLowerCase()));

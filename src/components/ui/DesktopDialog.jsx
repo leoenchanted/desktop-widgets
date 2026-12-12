@@ -38,7 +38,7 @@ export default function DesktopDialog({ title, eyebrow, onClose, children, class
     <div className="os-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`glass-panel os-dialog ${className}`}>
         <header className="os-dialog-header">
-          <div><span className="panel-kicker">{eyebrow}</span><h2 id={titleId}>{title}</h2></div>
+          <div>{eyebrow && <span className="panel-kicker">{eyebrow}</span>}<h2 id={titleId}>{title}</h2></div>
           <IconButton icon={FaTimes} title="关闭窗口" onClick={onClose} />
         </header>
         <div className="os-dialog-body glass-scrollbar">{children}</div>

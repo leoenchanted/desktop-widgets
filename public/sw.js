@@ -1,4 +1,4 @@
-const CACHE_NAME = 'desktop-widgets-shell-v7-canvas-relay';
+const CACHE_NAME = 'desktop-widgets-shell-v8';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -6,8 +6,8 @@ const SHELL_ASSETS = [
   '/wallpapers/alpine.svg',
   '/wallpapers/dusk.svg',
   '/wallpapers/night.svg',
+  '/wallpapers/desktop-frame.svg',
   '/fonts/excalifont/Excalifont-Latin.woff2',
-  '/audio/ambient/rain.mp3',
   '/audio/ambient/ocean.mp3',
   '/audio/ambient/storm.mp3',
 ];

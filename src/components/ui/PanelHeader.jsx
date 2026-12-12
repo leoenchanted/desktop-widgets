@@ -1,6 +1,11 @@
 import React from 'react';
 
-const PanelHeader = ({ eyebrow, title, meta, icon: Icon, action, className = '' }) => (
+const PanelHeader = ({ eyebrow, title, meta, icon: Icon, action, className = '', workspace = false }) => workspace ? (
+  <header className={'ws-panel-head ' + className}>
+    <div className="ws-panel-title">{Icon && <Icon size={14} aria-hidden="true" />}<h2>{title}</h2></div>
+    {action}
+  </header>
+) : (
   <div className={`os-panel-header flex items-start justify-between gap-3 ${className}`}>
     <div className="min-w-0">
       <div className="flex items-center gap-2.5">

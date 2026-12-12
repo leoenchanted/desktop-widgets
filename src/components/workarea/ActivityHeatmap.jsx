@@ -1,16 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FaCalendarCheck, FaChartArea, FaExternalLinkAlt } from 'react-icons/fa';
+import { FaChartArea, FaExternalLinkAlt } from 'react-icons/fa';
 import { activityApi, countActivityWords } from '../../api/activityApi';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useMarkdownStore } from '../../store/useMarkdownStore';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
 import { useTodoStore } from '../../store/useTodoStore';
-import { formatShort, parseDateKey } from '../../utils/date';
+import { formatShort } from '../../utils/date';
 import GlassPanel from '../ui/GlassPanel';
 import PanelHeader from '../ui/PanelHeader';
 
-const RECENT_DAYS = 183;
-const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+const RECENT_DAYS = 16 * 7;
 
 function chunkWeeks(days) {
   const weeks = [];
@@ -18,29 +17,6 @@ function chunkWeeks(days) {
     weeks.push(days.slice(index, index + 7));
   }
   return weeks;
-}
-
-function getMonthLabels(weeks) {
-  const labels = [];
-  let lastMonth = '';
-
-  weeks.forEach((week, index) => {
-    const firstRealDay = week.find((day) => !day.isFuture);
-    if (!firstRealDay) return;
-
-    const date = parseDateKey(firstRealDay.date);
-    const monthKey = `${date.getFullYear()}-${date.getMonth()}`;
-    if (monthKey === lastMonth) return;
-    lastMonth = monthKey;
-
-    labels.push({
-      key: monthKey,
-      index,
-      label: `${date.getMonth() + 1}月`,
-    });
-  });
-
-  return labels;
 }
 
 function getActivityScore(day) {
@@ -190,8 +166,7 @@ const ActivityHeatmap = ({ todayKey, selectedDate, onDateSelect, visible = true 
     todoItems,
   ]);
 
-  const weeks = useMemo(() => chunkWeeks(days), [days]);
-  const monthLabels = useMemo(() => getMonthLabels(weeks), [weeks]);
+  const weeks = useMemo(() => chunkWeeks(days).slice(-16), [days]);
   const activeDate = previewDate || selectedDate || todayKey;
   const activeDay = useMemo(
     () => days.find((day) => day.date === activeDate) || days.find((day) => day.date === todayKey) || null,
@@ -223,114 +198,39 @@ const ActivityHeatmap = ({ todayKey, selectedDate, onDateSelect, visible = true 
   };
 
   return (
-    <GlassPanel className="activity-heatmap-panel workspace-fixed-panel flex flex-col overflow-hidden" padded={false}>
-      <div className="px-4 pb-3 pt-4">
-        <PanelHeader
-          eyebrow="Review Map"
-          title="活动热力图"
-          icon={FaChartArea}
-          action={
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/58">
-              近 6 个月
-            </span>
-          }
-        />
-      </div>
-
-      <div className="activity-heatmap-body min-h-0 flex-1 px-4 pb-4">
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-white/35">
-            正在统计...
+    <GlassPanel as="article" className="surface-card ws-panel heat-panel" data-module="ActivityHeatmap" data-slot="activity" padded={false}>
+      <PanelHeader workspace title="活动热力图" icon={FaChartArea} action={<span className="count-chip">近 16 周</span>} />
+      <div className="ws-panel-body scroll-thin" aria-busy={loading}>
+        <div className="heat-summary">
+          <div className="heat-stat"><strong>{totals.activeDays}</strong><small>活跃天数</small></div>
+          <div className="heat-stat"><strong>{totals.streak} 天</strong><small>当前连续</small></div>
+        </div>
+        <div className="heat-grid-wrap scroll-thin" ref={scrollRef}>
+          <div className="heat-grid">
+            {weeks.flat().map(day => (
+              <button type="button" key={day.date} className={'heat-cell' + (day.date === activeDate ? ' is-selected' : '')}
+                data-lv={day.level} disabled={day.isFuture} title={day.date + '，' + day.score + ' 分'}
+                aria-label={day.date + ' 活动等级 ' + day.level} aria-pressed={day.date === activeDate}
+                onClick={() => handleDayClick(day)} />
+            ))}
           </div>
-        ) : (
-          <>
-            <div className="activity-hero">
-              <div>
-                <span>{totals.activeDays}</span>
-                <small>活跃天数</small>
-              </div>
-              <div>
-                <span>{totals.streak}</span>
-                <small>连续天数</small>
-              </div>
+        </div>
+        <div className="heat-detail">
+          <span>{previewDate && activeDay ? formatShort(activeDay.date) + ' · ' + activeDay.score + ' 分' : '点击色块查看当日记录'}</span>
+          <span className="heat-legend">少 {[0, 2, 4].map(level => <i key={level} className="heat-cell" data-lv={level} />)} 多</span>
+        </div>
+        {previewDate && activeDay && (
+          <div className="heat-breakdown">
+            <div className="activity-breakdown">
+              <BreakdownRow label="记录字数" value={activeDay.markdownWords} max={1200} />
+              <BreakdownRow label="完成任务" value={activeDay.completedTodos} max={5} />
+              <BreakdownRow label="专注分钟" value={activeDay.focusMinutes} max={90} />
+              <BreakdownRow label="每日回顾" value={activeDay.hasReview ? 1 : 0} max={1} />
             </div>
-
-            <div ref={scrollRef} className="activity-heatmap-scroll glass-scrollbar">
-              <div className="activity-month-row" style={{ gridTemplateColumns: `repeat(${weeks.length}, var(--activity-cell))` }}>
-                {monthLabels.map((month) => (
-                  <span
-                    key={month.key}
-                    style={{ gridColumn: `${month.index + 1} / span 3` }}
-                  >
-                    {month.label}
-                  </span>
-                ))}
-              </div>
-
-              <div className="activity-heatmap-layout">
-                <div className="activity-weekday-labels">
-                  {WEEKDAY_LABELS.map((label) => (
-                    <span key={label}>{label}</span>
-                  ))}
-                </div>
-                <div
-                  className="activity-heatmap-grid"
-                  style={{ gridTemplateColumns: `repeat(${weeks.length}, var(--activity-cell))` }}
-                >
-                  {weeks.map((week, weekIndex) => week.map((day, dayIndex) => (
-                    <button
-                      key={day.date}
-                      type="button"
-                      disabled={day.isFuture}
-                      aria-label={`${day.date} 活动等级 ${day.level}`}
-                      title={`${day.date}，${day.score} 分`}
-                      onClick={() => handleDayClick(day)}
-                      className={`activity-day-cell level-${day.level} ${day.date === activeDate ? 'is-selected' : ''} ${day.date === selectedDate ? 'is-workspace-date' : ''} ${day.date === todayKey ? 'is-today' : ''}`}
-                      style={{
-                        gridColumn: weekIndex + 1,
-                        gridRow: dayIndex + 1,
-                      }}
-                    />
-                  )))}
-                </div>
-              </div>
-
-              <div className="activity-legend">
-                <span>少</span>
-                {[0, 1, 2, 3, 4].map((level) => (
-                  <i key={level} className={`activity-day-cell level-${level}`} />
-                ))}
-                <span>多</span>
-              </div>
-            </div>
-
-            <div className="activity-day-detail">
-              <div className="activity-day-detail-head">
-                <span className="flex items-center gap-2">
-                  <FaCalendarCheck size={11} />
-                  {activeDay ? `${formatShort(activeDay.date)} · ${activeDay.date}` : todayKey}
-                </span>
-                <strong>{activeDay?.score || 0} 分</strong>
-              </div>
-
-              <div className="activity-breakdown">
-                <BreakdownRow label="记录字数" value={activeDay?.markdownWords || 0} max={1200} tone="green" />
-                <BreakdownRow label="完成任务" value={activeDay?.completedTodos || 0} max={5} tone="green" />
-                <BreakdownRow label="专注分钟" value={activeDay?.focusMinutes || 0} max={90} tone="green" />
-                <BreakdownRow label="每日回顾" value={activeDay?.hasReview ? 1 : 0} max={1} tone="green" />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleJumpToDate}
-                disabled={!activeDay || activeDay.date === selectedDate}
-                className="activity-jump-button"
-              >
-                <FaExternalLinkAlt size={10} />
-                {activeDay?.date === selectedDate ? '当前已在这一天' : '跳到这一天的数据'}
-              </button>
-            </div>
-          </>
+            <button className="ghost-btn is-outline" type="button" onClick={handleJumpToDate} disabled={activeDay.date === selectedDate}>
+              <FaExternalLinkAlt size={10} />{activeDay.date === selectedDate ? '当前已在这一天' : '跳到这一天的数据'}
+            </button>
+          </div>
         )}
       </div>
     </GlassPanel>

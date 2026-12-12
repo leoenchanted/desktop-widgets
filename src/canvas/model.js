@@ -8,6 +8,42 @@ export const CANVAS_FONTS = [
 ];
 
 export const CANVAS_COLORS = ['#f6f7f5', '#bce8dd', '#a9d8f5', '#f3cda8', '#f3aeb1', '#f8e5a2', '#101c25'];
+const CANVAS_ELEMENT_TYPES = new Set(['rect', 'ellipse', 'line', 'pen', 'text', 'image', 'sticky', 'section']);
+
+export const ANNOTATION_TONES = [
+  { id: 'honey', label: '蜂蜜黄', preview: '#ffda83' },
+  { id: 'peach', label: '蜜桃粉', preview: '#ffc2ca' },
+  { id: 'mint', label: '薄荷绿', preview: '#b8e7c6' },
+  { id: 'sky', label: '晴空蓝', preview: '#b9dcfb' },
+];
+
+export const STICKY_MIN_SIZE = { w: 136, h: 108 };
+export const SECTION_MIN_SIZE = { w: 144, h: 96 };
+
+export function annotationTone(value, fallback = 'honey') {
+  return ANNOTATION_TONES.some(tone => tone.id === value) ? value : fallback;
+}
+
+export function containsCanvasBounds(outer, inner) {
+  return inner.x >= outer.x && inner.y >= outer.y
+    && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+}
+
+export function elementsInSections(elements, selection) {
+  const boxes = selection.filter(element => element.type === 'section').map(elementBounds);
+  if (!boxes.length) return selection;
+  const selected = new Map(selection.map(element => [element.id, element]));
+  for (const element of elements) {
+    if (element.deleted || selected.has(element.id)) continue;
+    const bounds = elementBounds(element);
+    if (boxes.some(box => containsCanvasBounds(box, bounds))) selected.set(element.id, element);
+  }
+  return [...selected.values()];
+}
+
+export function isCanvasElement(element) {
+  return Boolean(element && typeof element.id === 'string' && CANVAS_ELEMENT_TYPES.has(element.type));
+}
 
 export function fontFamily(value) {
   return CANVAS_FONTS.find(font => font.value === value)?.family || CANVAS_FONTS[0].family;
@@ -61,7 +97,7 @@ export function compareVersion(a, b) {
 export function mergeElements(current, incoming) {
   const map = new Map(current.map(element => [element.id, element]));
   for (const element of incoming) {
-    if (!element || typeof element.id !== 'string' || !['rect', 'ellipse', 'line', 'pen', 'text', 'image'].includes(element.type)) continue;
+    if (!isCanvasElement(element)) continue;
     if (compareVersion(element.version, map.get(element.id)?.version) > 0) map.set(element.id, element);
   }
   return Array.from(map.values());

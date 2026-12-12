@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaFileUpload, FaLink, FaSpinner, FaTrash } from 'react-icons/fa';
+import { FaLink, FaTrash } from 'react-icons/fa';
 import { deleteRecord, getRecord, putRecord } from '../../data/localDb';
 import { wallpaperApi } from '../../api/wallpaperApi';
 
@@ -82,77 +82,23 @@ const ImageWidget = ({ widgetId = 'default' }) => {
   };
 
   return (
-    <div className="group/img relative flex h-full w-full flex-col items-center justify-center overflow-hidden">
-      <input
-        type="file"
-        ref={fileInputRef}
-        hidden
-        accept="image/*"
-        onChange={handleFile}
-      />
-
-      {imgSrc ? (
-        <>
-          <div
-            className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover/img:scale-105"
-            style={{ backgroundImage: `url(${imgSrc})` }}
-          />
-          <div className="absolute inset-0 bg-black/8" />
-          <div className="absolute bottom-3 right-3 z-10 flex gap-2 opacity-0 transition-opacity group-hover/img:opacity-100">
-            <button
-              onClick={handleRemove}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/42 text-white/74 backdrop-blur-xl transition-colors hover:bg-[#ff8d8d]/80 hover:text-white"
-              title="移除图片"
-            >
-              <FaTrash size={12} />
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="os-image-placeholder flex h-full w-full flex-col items-center justify-center gap-4 px-5 text-center">
-          {saving ? (
-            <div className="flex items-center gap-2 text-sm font-medium text-white/42">
-              <FaSpinner className="animate-spin" />
-              保存中
-            </div>
-          ) : showInput ? (
-            <input
-              autoFocus
-              placeholder="粘贴图片链接"
-              className="w-full rounded-2xl border border-white/12 bg-white/8 px-3 py-2 text-sm text-white outline-none placeholder-white/28 focus:border-[#80bfff]/40"
-              onKeyDown={handleUrlSubmit}
-              onBlur={() => setShowInput(false)}
-            />
+    <div className="w-photo-wrap">
+      <input ref={fileInputRef} type="file" hidden accept="image/*" onChange={handleFile} />
+      <img className="w-photo-img" src={imgSrc || '/wallpapers/desktop-frame.svg'} alt="桌面相框" />
+      <div className="w-photo-overlay">
+        <small>{saving ? '正在保存…' : '把喜欢的风景留在身边'}</small>
+        <div className="photo-actions">
+          {showInput ? (
+            <input className="photo-url" autoFocus placeholder="粘贴图片链接" aria-label="图片链接" onKeyDown={handleUrlSubmit} onBlur={() => setShowInput(false)} />
           ) : (
             <>
-              <div className="text-sm font-semibold text-white/56">相框</div>
-              <div className="flex gap-4">
-                <button
-                  onClick={() => fileInputRef.current.click()}
-                  className="flex flex-col items-center gap-2 text-white/42 transition-colors hover:text-white"
-                  title="本地上传"
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/7">
-                    <FaFileUpload />
-                  </span>
-                  <span className="text-[10px] font-medium">上传</span>
-                </button>
-
-                <button
-                  onClick={() => setShowInput(true)}
-                  className="flex flex-col items-center gap-2 text-white/42 transition-colors hover:text-white"
-                  title="图片链接"
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/7">
-                    <FaLink />
-                  </span>
-                  <span className="text-[10px] font-medium">链接</span>
-                </button>
-              </div>
+              <button className="w-photo-upload-btn photo-extra" type="button" onClick={() => setShowInput(true)} title="图片链接" aria-label="图片链接"><FaLink size={10} /></button>
+              {imgSrc && <button className="w-photo-upload-btn photo-extra" type="button" onClick={handleRemove} title="移除图片" aria-label="移除图片"><FaTrash size={10} /></button>}
+              <button className="w-photo-upload-btn" type="button" disabled={saving} onClick={() => fileInputRef.current?.click()}>更换图片</button>
             </>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

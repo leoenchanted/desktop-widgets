@@ -1,21 +1,36 @@
-import { FaCheck, FaSlidersH, FaImage, FaPlus } from 'react-icons/fa';
+import { FiMoon, FiSearch, FiSun } from 'react-icons/fi';
+import { IoColorPaletteOutline } from 'react-icons/io5';
 import { useSettingsStore } from '../store/useSettingsStore';
-import IconButton from './ui/IconButton';
-import AmbientPlayer from './AmbientPlayer';
 import { useClock } from '../hooks/useClock';
+import AmbientPlayer from './AmbientPlayer';
+import SectionNav from './SectionNav';
 
-export default function Header({ onTogglePicker, onOpenWallpaper, onLaunchpad, showPicker }) {
-  const { username, setUsername, isEditMode, toggleEditMode, setSection } = useSettingsStore();
+export default function Header({ activeSection, onSelect, onLaunchpad, onOpenWallpaper, onSearch, theme, onToggleTheme }) {
+  const username = useSettingsStore(state => state.username);
+  const setUsername = useSettingsStore(state => state.setUsername);
   const now = useClock();
-  return <header className="app-header os-menubar">
-    <div className="titlebar-drag-zone" aria-hidden="true" />
-    <div className="os-menubar-left"><button className="os-wordmark" onClick={onLaunchpad} title="应用启动台"><span className="os-brand-symbol">d.</span><span>desktop</span></button><span className="os-menu-separator" /><input value={username} onChange={e => setUsername(e.target.value)} aria-label="桌面用户名" title="点击修改你的名字" spellCheck={false} maxLength={32} /><span className="os-local-indicator" title="记录保存在当前浏览器"><i /> 本地空间</span></div>
-    <div className="os-menubar-ambient"><AmbientPlayer /></div>
-    <div className="app-header-actions os-menubar-actions">
-      <time className="os-menu-time">{now.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}<b>{now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b></time>
-      <IconButton icon={isEditMode ? FaCheck : FaSlidersH} onClick={() => { setSection('widgets'); toggleEditMode(); }} active={isEditMode} title={isEditMode ? '完成编辑' : '编辑桌面'} />
-      <IconButton icon={FaImage} onClick={onOpenWallpaper} title="壁纸设置" />
-      <IconButton icon={FaPlus} onClick={onTogglePicker} active={showPicker} title="添加组件" />
-    </div>
-  </header>;
+  const date = now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const ThemeIcon = theme === 'dark' ? FiMoon : FiSun;
+
+  return (
+    <header className="menubar app-header" data-module="Header">
+      <div className="menubar-left">
+        <button className="brand-btn" type="button" onClick={onLaunchpad} title="应用启动台">
+          <span className="brand-mark">d.</span><span className="brand-name">desktop</span>
+        </button>
+        <span className="v-sep" />
+        <input className="user-input" value={username} onChange={event => setUsername(event.target.value)} aria-label="桌面用户名" title="点击修改名称" spellCheck={false} maxLength={32} />
+        <span className="status-dot-pill"><i />本地运行</span>
+      </div>
+      <SectionNav activeSection={activeSection} onSelect={onSelect} />
+      <div className="menubar-right app-header-actions">
+        <AmbientPlayer />
+        <time className="menu-clock"><span>{date}</span><strong>{time}</strong></time>
+        <button className="icon-btn" type="button" data-theme-toggle onClick={onToggleTheme} title="切换日间/夜间模式 (T)" aria-label="切换日间或夜间模式"><ThemeIcon size={16} /></button>
+        <button className="icon-btn" type="button" onClick={onOpenWallpaper} title="氛围与壁纸" aria-label="氛围与壁纸"><IoColorPaletteOutline size={17} /></button>
+        <button className="icon-btn" type="button" onClick={onSearch} title="命令面板 (⌘K)" aria-label="打开命令面板"><FiSearch size={15} /></button>
+      </div>
+    </header>
+  );
 }

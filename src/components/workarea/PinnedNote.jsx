@@ -191,7 +191,7 @@ const PinModal = ({ flow, busy = false, onClose, onComplete }) => {
   if (!flow) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center px-4 py-6" onClick={onClose}>
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center px-4 py-6" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className="absolute inset-0 bg-black/56 backdrop-blur-sm" />
       <div
         className="glass-panel relative w-full max-w-sm overflow-hidden p-5 shadow-2xl animate-bubble"
@@ -971,73 +971,54 @@ const PinnedNote = () => {
         className={`h-full w-full resize-none bg-transparent text-white/86 outline-none placeholder-white/24 selection:bg-[#80bfff]/30 ${
           expandedEditor
             ? 'p-5 text-[15px] leading-8 md:p-6'
-            : 'px-4 py-4 text-sm leading-7'
+            : 'pin-textarea scroll-thin'
         }`}
         spellCheck={false}
       />
     )
   );
 
+  const copyActiveContent = async () => {
+    if (!activeCategoryUnlocked || !activeContent) return;
+    try {
+      await navigator.clipboard.writeText(activeContent);
+      setCopyState('已复制内容');
+    } catch {
+      setCopyState('无法访问剪贴板');
+    }
+  };
+
   return (
     <>
-      <GlassPanel className="workspace-fixed-panel flex flex-col overflow-hidden" padded={false}>
-        <div className="px-4 pb-3 pt-4">
-          <PanelHeader
-            eyebrow="Pinned"
-            title="置顶记录"
-            icon={FaThumbtack}
-            meta="长期保留，不随日期切换。请不要在公共电脑保存敏感密码。"
-            action={(
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <IconButton
-                  icon={FaExpandAlt}
-                  onClick={() => setExpanded(true)}
-                  disabled={loading}
-                  title="展开编辑"
-                  className="draft-toolbar-button h-9 w-9 text-white/50 hover:text-white disabled:opacity-35"
-                />
-                <IconButton
-                  icon={FaCopy}
-                  onClick={handleDuplicateCategory}
-                  disabled={loading || !activeCategory}
-                  title="复制当前分类为新分类"
-                  className="draft-toolbar-button h-9 w-9 text-white/50 disabled:opacity-35"
-                />
-                <IconButton
-                  icon={FaTrashAlt}
-                  onClick={handleClear}
-                  disabled={loading || !activeContent}
-                  title="清空当前分类"
-                  className="draft-toolbar-button h-9 w-9 text-white/50 hover:text-[#ffd0d0] disabled:opacity-35"
-                />
-                <IconButton
-                  icon={FaUndo}
-                  onClick={handleUndoClear}
-                  disabled={loading || !clearedCategory}
-                  title="撤回清空"
-                  className="draft-toolbar-button h-9 w-9 text-white/50 hover:text-[#bdf6d3] disabled:opacity-35"
-                />
-              </div>
-            )}
-          />
+      <GlassPanel as="article" className="surface-card ws-panel notes-panel" data-slot="notes" data-module="PinnedNote" padded={false}>
+        <PanelHeader workspace title="置顶记录" icon={FaThumbtack} action={
+          <div className="panel-actions">
+            <IconButton icon={FaCopy} title="复制内容" disabled={loading || !activeCategoryUnlocked || !activeContent} onClick={copyActiveContent} />
+            <IconButton icon={FaLock} title={activeCategory?.locked ? '解锁查看' : '锁住当前分类'} disabled={loading || !activeCategory || Boolean(activeCategory?.locked && activeCategoryUnlocked)}
+              onClick={() => activeCategory.locked ? handleUnlockRequest(activeCategory.id) : handleLockRequest(activeCategory.id)} />
+            <IconButton icon={FaExpandAlt} title="展开编辑" disabled={loading} onClick={() => setExpanded(true)} />
+          </div>
+        } />
+        <div className="pin-cats scroll-thin" role="group" aria-label="置顶记录分类">
+          {categories.map(category => !expanded && renamingId === category.id ? (
+            <input key={category.id} ref={renameInputRef} className="pin-cat-name" value={renameValue} aria-label="分类名称"
+              onChange={event => setRenameValue(event.target.value)} onBlur={confirmRename}
+              onKeyDown={event => {
+                if (event.key === 'Enter') confirmRename();
+                if (event.key === 'Escape') { event.stopPropagation(); setRenamingId(null); }
+              }} />
+          ) : (
+            <button key={category.id} type="button" className={'pin-cat-btn' + (category.id === activeCategory?.id ? ' is-on' : '')}
+              aria-pressed={category.id === activeCategory?.id} onClick={() => handleSwitchCategory(category.id)}>
+              {category.locked && <FaLock size={8} />}{category.title}
+            </button>
+          ))}
+          <button className="pin-cat-btn" type="button" onClick={handleAddCategory} disabled={loading} aria-label="新增置顶分类" title="新增分类">+</button>
         </div>
-
-        <div className="px-4 pb-2">
-          {renderCategoryPill()}
+        <div className="ws-panel-body pin-body">
+          {loading ? <p className="panel-empty">加载中…</p> : renderEditor()}
         </div>
-
-        <div className="soft-divider" />
-
-        <div className="min-h-0 flex-1">
-          {loading ? (
-            <div className="flex h-full items-center justify-center text-sm text-white/34">
-              加载中...
-            </div>
-          ) : renderEditor()}
-        </div>
-
-        <div className="soft-divider" />
-        {renderFooter()}
+        {(saveState === 'error' || copyState) && <div className="md-foot" role="status">{copyState || status}</div>}
       </GlassPanel>
 
       {expanded && createPortal(

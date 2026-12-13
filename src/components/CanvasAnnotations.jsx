@@ -1,6 +1,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { FiCloud, FiHeart, FiLayers, FiSmile, FiSun } from 'react-icons/fi';
+import { CanvasTaskEditor, CanvasTaskLines } from './CanvasTasks';
 import { ANNOTATION_TONES, annotationTone, elementBounds } from '../canvas/model';
 
 const stickerIcons = { honey: FiSmile, peach: FiHeart, mint: FiSun, sky: FiCloud };
@@ -25,7 +26,7 @@ export function AnnotationPalette({ type, value, onChange }) {
   );
 }
 
-export function StickyNote({ element, draft, onChange, onFinish, zoom }) {
+export function StickyNote({ element, draft, onChange, onFinish, zoom, taskControlRef, tasksEnabled, onToggleTask }) {
   const inputRef = useRef(null);
   const { x, y, w, h } = elementBounds(element);
   const height = draft?.h ?? h;
@@ -45,46 +46,29 @@ export function StickyNote({ element, draft, onChange, onFinish, zoom }) {
     const chromeHeight = height - input.clientHeight;
     const viewportBottom = window.innerHeight - 172;
     const maxHeight = Math.max(minimumHeight, Math.min(460, (viewportBottom - input.getBoundingClientRect().top) / zoom + chromeHeight));
-    input.style.flex = '0 0 0px';
+    const editor = input.parentElement;
+    editor.style.flex = '0 0 0px';
     const fitHeight = Math.min(maxHeight, Math.max(minimumHeight, input.scrollHeight + chromeHeight));
-    input.style.removeProperty('flex');
+    editor.style.removeProperty('flex');
     if (Math.abs(fitHeight - height) > 2) onChange({ h: Math.ceil(fitHeight) });
   }, [height, minimumHeight, onChange, text, zoom]);
 
   return (
     <foreignObject x={x} y={y} width={w} height={height} data-canvas-sticky>
-      <div className="canvas-sticky-paper" data-tone={tone}>
+      <div className="canvas-sticky-paper" data-tone={tone} style={{ '--task-hit-width': Math.max(28, 36 / zoom) + 'px' }}>
         <div className="canvas-sticky-tape" aria-hidden="true" />
         <div className="canvas-sticky-stamp" aria-hidden="true"><Sticker size={19} strokeWidth={1.8} /></div>
         {isEditing ? (
-          <textarea
-            ref={inputRef}
-            className="canvas-sticky-text"
-            aria-label="编辑便签"
-            placeholder="写下一点想法…"
-            maxLength={2400}
-            value={text}
-            onChange={event => onChange({ text: event.target.value })}
-            onBlur={onFinish}
-            onPointerDown={event => event.stopPropagation()}
-            onDoubleClick={event => event.stopPropagation()}
-            onWheel={event => event.stopPropagation()}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) {
-                event.preventDefault();
-                onFinish();
-              }
-            }}
-            spellCheck={false}
-          />
+          <CanvasTaskEditor inputRef={inputRef} taskControlRef={taskControlRef} className="canvas-sticky-text"
+            label="编辑便签" placeholder="写下一点想法…" maxLength={2400} value={text}
+            onChange={text => onChange({ text })} onFinish={onFinish} />
         ) : (
           <div
             className={'canvas-sticky-text' + (text ? '' : ' is-empty')}
             onWheel={event => {
               if (event.currentTarget.scrollHeight > event.currentTarget.clientHeight && !event.ctrlKey && !event.metaKey) event.stopPropagation();
             }}
-          >{text || '双击写便签'}</div>
+          >{text ? <CanvasTaskLines value={text} enabled={tasksEnabled} onToggle={onToggleTask} /> : '双击写便签'}</div>
         )}
       </div>
     </foreignObject>

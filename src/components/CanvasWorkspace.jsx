@@ -1,16 +1,22 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { FiAlignCenter, FiAlignLeft, FiAlignRight, FiArrowLeft, FiArrowDownLeft, FiCircle, FiCopy, FiEdit3, FiImage, FiLink2, FiMaximize2, FiMinus, FiMousePointer, FiMove, FiPlus, FiShare2, FiSlash, FiSquare, FiTrash2, FiType, FiRotateCw } from 'react-icons/fi';
-import { LuScan, LuStickyNote } from 'react-icons/lu';
-import { getRecord, putRecord } from '../data/localDb';
+import { LuListTodo, LuPanelRight, LuScan, LuStickyNote } from 'react-icons/lu';
+import {
+  DEFAULT_CANVAS_VIEW as DEFAULT_VIEW, createCanvasBoard, deleteCanvasBoard, loadCanvasWorkspace,
+  openCanvasBoard, renameCanvasBoard, saveCanvasBoard,
+} from '../api/canvasApi';
 import { createCanvasSession } from '../canvas/collaboration';
 import { createRelayCanvasSession, hasCanvasRelay } from '../canvas/relayCollaboration';
 import { createInvite, inviteUrl, readInvite } from '../canvas/invite';
 import {
   CANVAS_COLORS, CANVAS_FONTS, SECTION_MIN_SIZE, STICKY_MIN_SIZE, annotationTone, compareVersion,
-  containsCanvasBounds, elementBounds, elementsInSections, fontFamily, isCanvasElement, mergeElements, translated, wrapCanvasText,
+  containsCanvasBounds, elementBounds, elementsInSections, fontFamily, isCanvasElement, layoutCanvasText, mergeElements, translated,
 } from '../canvas/model';
+import { fromTaskEditorText, toTaskEditorText, toggleCanvasTask } from '../canvas/tasks';
+import { CanvasTaskEditor, SvgTaskButton } from './CanvasTasks';
 import { AnnotationPalette, SectionEditor, SectionFrame, StickyNote } from './CanvasAnnotations';
+import CanvasGallery from './CanvasGallery';
 import '../styles/canvas.css';
 
 const TOOLS = [
@@ -31,7 +37,6 @@ const ANNOTATION_TOOL_HINTS = { sticky: '点一下画布，在便签上输入文
 const STICKY_SIZE = { w: 184, h: 152 };
 const PRIMARY_COLORS = [CANVAS_COLORS[0], '#2563eb', '#15803d', '#d97706', '#e11d48'];
 const themedInk = color => !color || color === CANVAS_COLORS[0] ? 'var(--ink-primary)' : color;
-const DEFAULT_VIEW = { x: 0, y: 0, zoom: 1 };
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const CANVAS_CLIPBOARD_TYPE = 'application/x-desktop-widgets-canvas';
 const CANVAS_CLIPBOARD_PREFIX = 'desktop-widgets-canvas:';
@@ -110,12 +115,38 @@ async function canvasImage(file) {
   }
 }
 
-function CanvasElement({ element, selected, showResize, editing, stickyEditor, onPointerDown, onDoubleClick, onResizePointerDown }) {
+function CanvasText({ element, layout, zoom, tasksEnabled, onToggleTask }) {
+  const { x, y, w, fontSize, lineStep, lines } = layout;
+  const anchor = element.textAlign === 'center' ? 'middle' : element.textAlign === 'right' ? 'end' : 'start';
+  const textX = anchor === 'middle' ? x + w / 2 : anchor === 'end' ? x + w : x;
+  const lineLeft = width => x + (anchor === 'middle' ? (w - width) / 2 : anchor === 'end' ? w - width : 0);
+  const tickSize = Math.max(13, fontSize * .7);
+
+  return <>
+    <text x={textX} y={y + fontSize} fill={themedInk(element.color)} fontSize={fontSize}
+      fontFamily={fontFamily(element.font)} fontWeight="400" textAnchor={anchor} dominantBaseline="auto" xmlSpace="preserve">
+      {lines.map((line, index) => (
+        <tspan key={index} x={line.task ? lineLeft(line.width) : textX}
+          textAnchor={line.task ? 'start' : undefined} dy={index ? `${element.lineHeight || 1.4}em` : 0}
+          className={line.checked ? 'canvas-task-done' : undefined}>{line.text || ' '}</tspan>
+      ))}
+    </text>
+    {lines.map((line, index) => line.task && (
+      <SvgTaskButton key={line.task.index} task={line.task} enabled={tasksEnabled}
+        x={lineLeft(line.width) + line.width - line.markerWidth / 2} y={y + lineStep * index + fontSize * .64}
+        size={tickSize} hitWidth={Math.max(tickSize, 36 / zoom)} hitHeight={Math.min(lineStep, Math.max(tickSize, 32 / zoom))}
+        onToggle={() => onToggleTask(line.task.index)} />
+    ))}
+  </>;
+}
+
+function CanvasElement({ element, selected, showResize, editing, stickyEditor, zoom, tasksEnabled, onToggleTask, onPointerDown, onDoubleClick, onResizePointerDown }) {
   if (element.deleted) return null;
-  const { x, y, w, h } = elementBounds(element);
+  const layout = element.type === 'text' ? layoutCanvasText(element) : elementBounds(element);
+  const { x, y, w, h } = layout;
   const common = { stroke: themedInk(element.color), strokeWidth: element.strokeWidth || 3, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' };
   let art;
-  if (element.type === 'sticky') art = <StickyNote element={element} {...stickyEditor} />;
+  if (element.type === 'sticky') art = <StickyNote element={element} {...stickyEditor} zoom={zoom} tasksEnabled={tasksEnabled} onToggleTask={onToggleTask} />;
   if (element.type === 'rect') art = <rect x={x} y={y} width={Math.max(w, 1)} height={Math.max(h, 1)} rx="5" {...common} />;
   if (element.type === 'ellipse') art = <ellipse cx={x + w / 2} cy={y + h / 2} rx={Math.max(w / 2, 1)} ry={Math.max(h / 2, 1)} {...common} />;
   if (element.type === 'line') {
@@ -129,26 +160,126 @@ function CanvasElement({ element, selected, showResize, editing, stickyEditor, o
   if (element.type === 'pen') art = <polyline points={(element.points || []).map(point => point.join(',')).join(' ')} {...common} />;
   if (element.type === 'image' && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(element.src || '')) art = <image href={element.src} x={x} y={y} width={w} height={h} preserveAspectRatio="none" />;
   if (element.type === 'text' && !editing) {
-    const anchor = element.textAlign === 'center' ? 'middle' : element.textAlign === 'right' ? 'end' : 'start';
-    const textX = anchor === 'middle' ? x + w / 2 : anchor === 'end' ? x + w : x;
-    art = <text x={textX} y={y + (element.fontSize || 28)} fill={themedInk(element.color)} fontSize={element.fontSize || 28} fontFamily={fontFamily(element.font)} fontWeight="400" textAnchor={anchor} dominantBaseline="auto" xmlSpace="preserve">{wrapCanvasText(element.text, element.fontSize || 28, element.font, element.wrapWidth).map((line, index) => <tspan key={index} x={textX} dy={index ? `${element.lineHeight || 1.4}em` : 0}>{line || ' '}</tspan>)}</text>;
+    art = <CanvasText element={element} layout={layout} zoom={zoom} tasksEnabled={tasksEnabled} onToggleTask={onToggleTask} />;
   }
   return <g className="canvas-element" data-element-id={element.id} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+    {element.type !== 'sticky' && <rect x={x - 9} y={y - 9} width={Math.max(w, 8) + 18} height={Math.max(h, 8) + 18} fill="transparent" stroke="none" />}
     {art}
     {selected && !editing && <rect className="canvas-selection" x={x - 8} y={y - 8} width={Math.max(w, 8) + 16} height={Math.max(h, 8) + 16} rx="7" />}
-    {element.type !== 'sticky' && <rect x={x - 9} y={y - 9} width={Math.max(w, 8) + 18} height={Math.max(h, 8) + 18} fill="transparent" stroke="none" />}
     {selected && showResize && element.type === 'text' && !editing && <rect className="canvas-text-resize-handle" x={x + w + 1} y={y + h / 2 - 7} width="14" height="14" rx="4" onPointerDown={onResizePointerDown} aria-label="调整文字框宽度" />}
     {selected && showResize && !editing && !['pen', 'text'].includes(element.type) && <rect className="canvas-resize-handle" x={x + w + 2} y={y + h + 2} width="12" height="12" rx="3" onPointerDown={onResizePointerDown} />}
   </g>;
 }
 
+function clearCanvasInvite() {
+  if (readInvite()) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
 export default function CanvasWorkspace({ ref, onBack }) {
-  const [ready, setReady] = useState(false);
-  const [boardId, setBoardId] = useState('main');
-  const [elements, setElements] = useState([]);
-  const elementsRef = useRef([]);
-  const [view, setView] = useState(DEFAULT_VIEW);
-  const viewRef = useRef(DEFAULT_VIEW);
+  const [workspace, setWorkspace] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  const [galleryError, setGalleryError] = useState('');
+  const sceneRef = useRef(null);
+  const changingRef = useRef(false);
+  const galleryButtonRef = useRef(null);
+  const galleryId = useId();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCanvasWorkspace(readInvite()).then(workspace => {
+      if (!cancelled) setWorkspace(workspace);
+    }).catch(error => {
+      if (!cancelled) setLoadError(error.message);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    saveBeforeExit: () => sceneRef.current?.saveBeforeExit() ?? true,
+  }));
+
+  const closeGallery = () => {
+    setGalleryOpen(false);
+    requestAnimationFrame(() => galleryButtonRef.current?.focus({ preventScroll: true }));
+  };
+
+  const activateBoard = (board, boards) => {
+    clearCanvasInvite();
+    setWorkspace({ board, boards, invite: null, isHost: false });
+  };
+
+  const runGalleryAction = async action => {
+    if (changingRef.current) return false;
+    changingRef.current = true;
+    setGalleryBusy(true);
+    setGalleryError('');
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setGalleryError(error.message || '画布操作失败，请重试');
+      return false;
+    } finally {
+      changingRef.current = false;
+      setGalleryBusy(false);
+    }
+  };
+
+  const leaveCurrentBoard = async () => {
+    if (sceneRef.current && !await sceneRef.current.saveBeforeExit()) {
+      throw new Error('当前画布保存失败，请重试');
+    }
+  };
+
+  if (!workspace) return (
+    <div className="canvas-route-loading">
+      {loadError ? <div className="canvas-load-error"><p>画布读取失败。{loadError}</p><button className="ghost-btn is-outline" onClick={onBack}>返回桌面</button></div> : '正在打开本地画布…'}
+    </div>
+  );
+
+  const { board, boards, invite, isHost } = workspace;
+  const title = boards.find(entry => entry.id === board.id)?.title || '共享画布';
+
+  return <>
+    <CanvasScene key={board.id} ref={sceneRef} board={board} title={title} initialInvite={invite} initialIsHost={isHost}
+      onBack={onBack} galleryId={galleryId} galleryOpen={galleryOpen} galleryButtonRef={galleryButtonRef}
+      onOpenGallery={() => { setGalleryError(''); setGalleryOpen(true); }} />
+    <CanvasGallery id={galleryId} open={galleryOpen} busy={galleryBusy} error={galleryError}
+      boards={boards} activeId={board.id} onClose={closeGallery}
+      onOpenBoard={id => runGalleryAction(async () => {
+        await leaveCurrentBoard();
+        activateBoard(await openCanvasBoard(id), boards);
+        closeGallery();
+      })}
+      onCreate={() => runGalleryAction(async () => {
+        await leaveCurrentBoard();
+        const result = await createCanvasBoard();
+        activateBoard(result.board, result.boards);
+        closeGallery();
+      })}
+      onRename={(id, title) => runGalleryAction(async () => {
+        const renamed = await renameCanvasBoard(id, title);
+        setWorkspace(current => ({ ...current, boards: current.boards.map(entry => entry.id === id ? renamed : entry) }));
+      })}
+      onDelete={id => runGalleryAction(async () => {
+        const result = await deleteCanvasBoard(id, board.id);
+        if (result.board) activateBoard(result.board, result.boards);
+        else setWorkspace(current => ({ ...current, boards: result.boards }));
+      })} />
+  </>;
+}
+
+function CanvasScene({ ref, board, title, initialInvite, initialIsHost, onBack, galleryId, galleryOpen, galleryButtonRef, onOpenGallery }) {
+  const boardId = board.id;
+  const [elements, setElements] = useState(() => Array.isArray(board.elements) ? board.elements : []);
+  const elementsRef = useRef(elements);
+  const [view, setView] = useState(() => {
+    const saved = board.view;
+    return saved && [saved.x, saved.y, saved.zoom].every(Number.isFinite) && saved.zoom >= .15 && saved.zoom <= 4 ? saved : DEFAULT_VIEW;
+  });
+  const viewRef = useRef(view);
   const [tool, setTool] = useState('select');
   const toolRef = useRef('select');
   const [textColor, setTextColor] = useState(CANVAS_COLORS[0]);
@@ -168,12 +299,13 @@ export default function CanvasWorkspace({ ref, onBack }) {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState('');
-  const [invite, setInvite] = useState(readInvite);
-  const [isHost, setIsHost] = useState(false);
-  const [hasSynced, setHasSynced] = useState(() => !readInvite());
+  const [invite, setInvite] = useState(initialInvite);
+  const [isHost, setIsHost] = useState(initialIsHost);
+  const [hasSynced, setHasSynced] = useState(!initialInvite || initialIsHost);
   const [sessionNonce, setSessionNonce] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
-  const [status, setStatus] = useState(() => ({ state: readInvite() ? 'connecting' : 'local', peers: 0, message: '' }));
+  const [status, setStatus] = useState(() => ({ state: initialInvite ? 'connecting' : 'local', peers: 0, message: '' }));
+  const [shareBusy, setShareBusy] = useState(false);
   const [moreTools, setMoreTools] = useState(false);
   const [notice, setNotice] = useState('');
   const [saveStatus, setSaveStatus] = useState('已保存在此浏览器');
@@ -181,6 +313,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
   const stageRef = useRef(null);
   const fileRef = useRef(null);
   const editRef = useRef(null);
+  const taskControlRef = useRef(null);
   const sessionRef = useRef(null);
   const hostRetryCountRef = useRef(0);
   const gestureRef = useRef(null);
@@ -188,10 +321,12 @@ export default function CanvasWorkspace({ ref, onBack }) {
   const resizePanFrameRef = useRef(null);
   const lastBlankClickRef = useRef(null);
   const spaceRef = useRef(false);
-  const clockRef = useRef(0);
+  const [initialClock] = useState(() => elements.reduce((clock, element) => Math.max(clock, Number(element.version?.[0]) || 0), 0));
+  const clockRef = useRef(initialClock);
+  const liveRef = useRef(false);
   const [actor] = useState(uuidv4);
   const lastSendRef = useRef(0);
-  const textBeforeRef = useRef(null);
+  const textSessionRef = useRef(null);
   const undoRef = useRef([]);
   const redoRef = useRef([]);
   const lastPasteRef = useRef({ serialized: '', count: 0 });
@@ -243,42 +378,26 @@ export default function CanvasWorkspace({ ref, onBack }) {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const currentInvite = readInvite();
-      const main = await getRecord('canvases', 'main');
-      const host = Boolean(currentInvite && main?.shareRoom?.room === currentInvite.room && main?.shareRoom?.key === currentInvite.key);
-      const id = currentInvite && !host ? `room:${currentInvite.room}` : 'main';
-      const document = id === 'main' ? main : await getRecord('canvases', id);
-      if (cancelled) return;
-      const saved = Array.isArray(document?.elements) ? document.elements : [];
-      elementsRef.current = saved;
-      clockRef.current = Math.max(0, ...saved.map(element => Number(element.version?.[0]) || 0));
-      setElements(saved);
-      const savedView = document?.view;
-      if (savedView && [savedView.x, savedView.y, savedView.zoom].every(Number.isFinite) && savedView.zoom >= 0.15 && savedView.zoom <= 4) {
-        setViewState({ x: savedView.x, y: savedView.y, zoom: savedView.zoom });
-      }
-      setBoardId(id);
-      setIsHost(host);
-      setHasSynced(!currentInvite || host);
-      setReady(true);
-    })().catch(error => { setNotice(`画布读取失败：${error.message}`); setReady(true); });
-    return () => { cancelled = true; };
-  }, [setViewState]);
+    liveRef.current = true;
+    return () => { liveRef.current = false; };
+  }, []);
 
   useEffect(() => {
-    if (!ready || !hasSynced) return undefined;
+    if (!hasSynced) return undefined;
     const timer = setTimeout(() => {
-      putRecord('canvases', { id: boardId, elements: elementsRef.current, view: viewRef.current, shareRoom: isHost ? invite : null, updated_at: new Date().toISOString() })
-        .then(() => setSaveStatus('已保存在此浏览器'))
-        .catch(error => { setSaveStatus('保存失败'); setNotice(`保存失败：${error.message}`); });
+      saveCanvasBoard(boardId, { elements: elementsRef.current, view: viewRef.current })
+        .then(() => { if (liveRef.current) setSaveStatus('已保存在此浏览器'); })
+        .catch(error => {
+          if (!liveRef.current) return;
+          setSaveStatus('保存失败');
+          setNotice('保存失败：' + error.message);
+        });
     }, 350);
     return () => clearTimeout(timer);
-  }, [elements, boardId, ready, invite, isHost, hasSynced, view]);
+  }, [elements, boardId, hasSynced, view]);
 
   useEffect(() => {
-    if (!ready || !invite) return undefined;
+    if (!invite) return undefined;
     let cancelled = false;
     let registrationTimer;
     (hasCanvasRelay ? createRelayCanvasSession : createCanvasSession)({
@@ -286,6 +405,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
       host: isHost,
       getSnapshot: () => elementsRef.current,
       onMessage: message => {
+        if (cancelled) return;
         applyIncoming(message.type === 'snapshot' ? message.elements : message.element);
         if (message.type === 'snapshot') setHasSynced(true);
       },
@@ -303,14 +423,14 @@ export default function CanvasWorkspace({ ref, onBack }) {
     }).then(session => {
       if (cancelled) session.close();
       else sessionRef.current = session;
-    }).catch(error => setStatus({ state: 'error', peers: 0, message: error.message }));
+    }).catch(error => { if (!cancelled) setStatus({ state: 'error', peers: 0, message: error.message }); });
     return () => {
       cancelled = true;
       if (registrationTimer) clearTimeout(registrationTimer);
       sessionRef.current?.close();
       sessionRef.current = null;
     };
-  }, [ready, invite, isHost, applyIncoming, sessionNonce]);
+  }, [invite, isHost, applyIncoming, sessionNonce]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -340,7 +460,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
     if (!editingId || !editRef.current) return undefined;
 
     const keepEditorInView = () => {
-      const shell = editRef.current?.parentElement;
+      const shell = editRef.current?.closest('.canvas-text-editor-shell');
       if (!shell) return;
       const stage = stageRef.current.getBoundingClientRect();
       const editor = shell.getBoundingClientRect();
@@ -404,9 +524,9 @@ export default function CanvasWorkspace({ ref, onBack }) {
   }, []);
 
   const beginText = (element, isNew = false) => {
-    textBeforeRef.current = isNew ? null : element;
+    textSessionRef.current = { id: element.id, before: isNew ? null : element };
     setEditingId(element.id);
-    setEditText(element.text || '');
+    setEditText(toTaskEditorText(element.text));
     setSelectedIds([element.id]);
   };
 
@@ -417,11 +537,12 @@ export default function CanvasWorkspace({ ref, onBack }) {
   };
 
   const finishText = () => {
-    if (!editing) return;
-    const text = editText.trimEnd();
+    const session = textSessionRef.current;
+    if (!editing || session?.id !== editing.id) return;
+    textSessionRef.current = null;
+    const text = fromTaskEditorText(editText);
     const updated = commit(text ? { ...editing, text, wrapWidth: editing.fixedWidth ? editing.wrapWidth : editingWidth / viewRef.current.zoom } : { ...editing, deleted: true });
-    if (text || textBeforeRef.current) remember(textBeforeRef.current, updated);
-    textBeforeRef.current = null;
+    if (text || session.before) remember(session.before, updated);
     setEditingId(null);
   };
 
@@ -436,7 +557,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
     const current = elementsRef.current.find(element => element.id === draft.id);
     if (!current || current.deleted) return null;
     const properties = current.type === 'sticky'
-      ? { text: draft.text.trimEnd(), h: draft.h, minH: draft.minH }
+      ? { text: fromTaskEditorText(draft.text), h: draft.h, minH: draft.minH }
       : { title: draft.title.trim(), note: draft.note.trim() };
     const changed = Object.entries(properties).some(([key, value]) => current[key] !== value);
     return changed ? commit({ ...current, ...properties }) : current;
@@ -467,7 +588,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
     const minH = element.minH ?? element.h;
     const draft = {
       id: element.id, before: created ? null : element,
-      title: element.title || '', note: element.note || '', text: element.text || '', h: element.h, minH,
+      title: element.title || '', note: element.note || '', text: toTaskEditorText(element.text), h: element.h, minH,
     };
     annotationDraftRef.current = draft;
     setAnnotationDraft(draft);
@@ -703,6 +824,13 @@ export default function CanvasWorkspace({ ref, onBack }) {
     remember(before, after);
   };
 
+  const toggleTask = (id, index) => {
+    const before = elementsRef.current.find(element => element.id === id && !element.deleted);
+    if (!before || !hasSynced || toolRef.current !== 'select' || spaceRef.current) return;
+    const text = toggleCanvasTask(before.text, index);
+    if (text !== before.text) remember(before, commit({ ...before, text }));
+  };
+
   const deleteSelected = () => {
     if (!selectedElements.length) return;
     const after = selectedElements.map(element => commit({ ...element, deleted: true }));
@@ -726,6 +854,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
     if (!hasSynced) { setNotice('正在等待共享画布同步'); return; }
     try {
       const image = await canvasImage(file);
+      if (!liveRef.current) return;
       const center = point || screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
       const width = Math.min(500, image.width);
       const height = width * image.height / image.width;
@@ -738,8 +867,14 @@ export default function CanvasWorkspace({ ref, onBack }) {
 
   useEffect(() => {
     const onKeyDown = event => {
-      if (isEditingTarget(event.target) || event.isComposing) return;
-      if (event.code === 'Space') { event.preventDefault(); spaceRef.current = true; setSpaceHeld(true); return; }
+      if (galleryOpen || isEditingTarget(event.target) || event.isComposing) return;
+      if (event.code === 'Space') {
+        if (event.target === galleryButtonRef.current || event.target.closest?.('[role="checkbox"], .canvas-task-format')) return;
+        event.preventDefault();
+        spaceRef.current = true;
+        setSpaceHeld(true);
+        return;
+      }
       if (event.key === 'Escape') {
         setSelectedIds([]);
         setMarquee(null);
@@ -782,7 +917,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
     const onKeyUp = event => { if (event.code === 'Space') { spaceRef.current = false; setSpaceHeld(false); } };
     const onBlur = () => { spaceRef.current = false; setSpaceHeld(false); };
     const onCopy = event => {
-      if (isEditingTarget(event.target) || !selectedElements.length || !event.clipboardData) return;
+      if (galleryOpen || isEditingTarget(event.target) || !selectedElements.length || !event.clipboardData) return;
       const serialized = JSON.stringify({ app: 'desktop-widgets', elements: elementsToMove(selectedElements) });
       event.clipboardData.setData('text/plain', `${CANVAS_CLIPBOARD_PREFIX}${serialized}`);
       event.clipboardData.setData(CANVAS_CLIPBOARD_TYPE, serialized);
@@ -790,7 +925,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
       lastPasteRef.current = { serialized: '', count: 0 };
     };
     const onPaste = event => {
-      if (isEditingTarget(event.target)) return;
+      if (galleryOpen || isEditingTarget(event.target)) return;
       const copied = readCanvasClipboard(event.clipboardData);
       if (copied) {
         event.preventDefault();
@@ -841,32 +976,43 @@ export default function CanvasWorkspace({ ref, onBack }) {
   };
 
   const startShare = async () => {
+    setShareBusy(true);
     const next = createInvite();
+    finishText();
+    finishAnnotation();
     try {
       hostRetryCountRef.current = 0;
-      await putRecord('canvases', { id: 'main', elements: elementsRef.current, view: viewRef.current, shareRoom: next, updated_at: new Date().toISOString() });
+      await saveCanvasBoard(boardId, { elements: elementsRef.current, view: viewRef.current, shareRoom: next });
+      if (!liveRef.current) return;
       window.history.replaceState(null, '', inviteUrl(next));
       setIsHost(true);
-      setHasSynced(true);
       setInvite(next);
       setStatus({ state: 'connecting', peers: 0, message: '' });
       setShareOpen(true);
-    } catch (error) { setNotice(`共享未启动：${error.message}`); }
+    } catch (error) { setNotice('共享未启动：' + error.message); }
+    finally { setShareBusy(false); }
   };
 
-  const stopShare = () => {
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    setInvite(null);
-    setIsHost(false);
-    setStatus({ state: 'local', peers: 0, message: '' });
-    setShareOpen(false);
+  const stopShare = async () => {
+    setShareBusy(true);
+    try {
+      await saveCanvasBoard(boardId, { shareRoom: null });
+      if (!liveRef.current) return;
+      clearCanvasInvite();
+      setInvite(null);
+      setIsHost(false);
+      setStatus({ state: 'local', peers: 0, message: '' });
+      setShareOpen(false);
+    } catch (error) { setNotice('共享未结束：' + error.message); }
+    finally { setShareBusy(false); }
   };
 
   const saveBeforeExit = async () => {
-    if (!ready || !hasSynced) return true;
+    if (!hasSynced) return true;
+    finishText();
     finishAnnotation();
     try {
-      await putRecord('canvases', { id: boardId, elements: elementsRef.current, view: viewRef.current, shareRoom: isHost ? invite : null, updated_at: new Date().toISOString() });
+      await saveCanvasBoard(boardId, { elements: elementsRef.current, view: viewRef.current });
       return true;
     } catch (error) {
       setNotice('保存失败：' + error.message);
@@ -922,7 +1068,15 @@ export default function CanvasWorkspace({ ref, onBack }) {
   return <div className="canvas-workspace canvas-shell is-active" ref={workspaceRef} data-module="CanvasWorkspace" aria-label="无限画布">
     <div className="canvas-corner-actions">
       <button className="canvas-back icon-btn" type="button" onClick={leaveCanvas} title="返回桌面" aria-label="返回桌面"><FiArrowLeft size={16} /></button>
-      <button className="ghost-btn is-outline canvas-share-button" type="button" onClick={() => invite ? setShareOpen(value => !value) : startShare()} title="实时共享画布"><FiShare2 size={14} /><span>{invite ? '共享中' : '实时共享'}</span></button>
+      <button ref={galleryButtonRef} className="ghost-btn is-outline canvas-gallery-toggle" type="button"
+        aria-label="画布廊" aria-expanded={galleryOpen} aria-haspopup="dialog" aria-controls={galleryId} title={'画布廊 · ' + title}
+        disabled={shareBusy} onClick={() => {
+          finishText();
+          finishAnnotation();
+          setShareOpen(false);
+          onOpenGallery();
+        }}><LuPanelRight size={15} /><span>{title}</span></button>
+      <button className="ghost-btn is-outline canvas-share-button" disabled={shareBusy} type="button" onClick={() => invite ? setShareOpen(value => !value) : startShare()} title="实时共享画布"><FiShare2 size={14} /><span>{invite ? '共享中' : '实时共享'}</span></button>
     </div>
 
     <main className={`canvas-stage canvas-tool-${activeTool}`} ref={stageRef}
@@ -942,7 +1096,9 @@ export default function CanvasWorkspace({ ref, onBack }) {
           {elements.filter(element => !element.deleted && element.type !== 'section').map(element => (
             <CanvasElement key={element.id} element={element} selected={selectedIds.includes(element.id)} showResize={selectedElements.length === 1}
               editing={editingId === element.id || annotationDraft?.id === element.id}
-              stickyEditor={{ draft: annotationDraft?.id === element.id ? annotationDraft : null, onChange: updateAnnotation, onFinish: finishAnnotation, zoom: view.zoom }}
+              zoom={view.zoom} tasksEnabled={activeTool === 'select' && hasSynced}
+              onToggleTask={index => toggleTask(element.id, index)}
+              stickyEditor={{ draft: annotationDraft?.id === element.id ? annotationDraft : null, onChange: updateAnnotation, onFinish: finishAnnotation, taskControlRef }}
               onPointerDown={event => handleElementDown(event, element)}
               onResizePointerDown={event => handleResizeDown(event, element)}
               onDoubleClick={event => {
@@ -962,8 +1118,12 @@ export default function CanvasWorkspace({ ref, onBack }) {
         <SectionEditor draft={annotationDraft} x={view.x + draftElement.x * view.zoom} y={view.y + draftElement.y * view.zoom - 34}
           onChange={updateAnnotation} onFinish={finishAnnotation} />
       )}
-      {editing && <div className="canvas-text-editor-shell" style={{ left: editingLeft, top: editingTop, width: editingWidth, fontFamily: fontFamily(editing.font), fontSize: (editing.fontSize || 28) * view.zoom, lineHeight: editing.lineHeight || 1.4, textAlign: editing.textAlign || 'left', color: themedInk(editing.color) }}><span className="canvas-text-editor-measure" aria-hidden="true">{editText || '\u200b'}{editText.endsWith('\n') ? '\u200b' : ''}</span><textarea ref={editRef} className="canvas-text-editor" value={editText} onChange={event => setEditText(event.target.value)} onBlur={finishText} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape' || ((event.ctrlKey || event.metaKey) && event.key === 'Enter')) { event.preventDefault(); finishText(); } }} placeholder="在这里写下想法…" spellCheck={false} aria-label="编辑画布文字" /></div>}
-      {ready && !hasSynced && <div className="canvas-sync-wait"><strong>{status.state === 'error' ? '共享连接失败' : status.state === 'reconnecting' ? '正在重新连接' : '正在加入共享画布'}</strong><span>{status.message || '等待发起者保持画布打开并完成连接…'}</span>{['error', 'disconnected', 'decrypt-error'].includes(status.state) && <button onClick={retryShare}>重新连接</button>}</div>}
+      {editing && <div className="canvas-text-editor-shell" style={{ left: editingLeft, top: editingTop, width: editingWidth, fontFamily: fontFamily(editing.font), fontSize: (editing.fontSize || 28) * view.zoom, lineHeight: editing.lineHeight || 1.4, textAlign: editing.textAlign || 'left', color: themedInk(editing.color) }}>
+        <span className="canvas-text-editor-measure" aria-hidden="true">{editText || '\u200b'}{editText.endsWith('\n') ? '\u200b' : ''}</span>
+        <CanvasTaskEditor inputRef={editRef} taskControlRef={taskControlRef} className="canvas-text-editor" value={editText}
+          label="编辑画布文字" placeholder="在这里写下想法…" onChange={setEditText} onFinish={finishText} />
+      </div>}
+      {!hasSynced && <div className="canvas-sync-wait"><strong>{status.state === 'error' ? '共享连接失败' : status.state === 'reconnecting' ? '正在重新连接' : '正在加入共享画布'}</strong><span>{status.message || '等待发起者保持画布打开并完成连接…'}</span>{['error', 'disconnected', 'decrypt-error'].includes(status.state) && <button onClick={retryShare}>重新连接</button>}</div>}
     </main>
 
     <aside className="canvas-toolbox" aria-label="画布工具">
@@ -996,6 +1156,12 @@ export default function CanvasWorkspace({ ref, onBack }) {
 
     {(selectedElements.length > 0 || !['select', 'hand'].includes(activeTool)) && <div className="canvas-properties" aria-label={propertyMode === 'multi' ? '多选操作' : propertyMode === 'text' ? '文字属性' : propertyMode === 'image' ? '图片属性' : propertyMode === 'sticky' ? '便签属性' : propertyMode === 'section' ? '分区属性' : '形状属性'}>
       <span className="canvas-properties-label">{propertyMode === 'multi' ? '已选 ' + selectedElements.length + ' 项' : propertyMode === 'text' ? '文字' : propertyMode === 'image' ? '图片' : propertyMode === 'sticky' ? '便签' : propertyMode === 'section' ? '分区' : '绘制'}</span>
+      {(editing || draftElement?.type === 'sticky') && (
+        <button className="ghost-btn canvas-task-format" type="button" aria-label="待办" title="切换当前行的待办格式 · Ctrl/⌘+Shift+Enter"
+          onPointerDown={event => event.preventDefault()} onClick={() => taskControlRef.current?.formatLine()}>
+          <LuListTodo size={14} />待办
+        </button>
+      )}
       {(propertyMode === 'text' || propertyMode === 'shape') && (
         <div className="canvas-colors" aria-label={propertyMode === 'text' ? '文字颜色' : '描边颜色'}>
           {CANVAS_COLORS.slice(1).map(color => (
@@ -1037,8 +1203,7 @@ export default function CanvasWorkspace({ ref, onBack }) {
       <button className="icon-btn" type="button" title="适合全部内容" aria-label="适合全部内容" onClick={fitCanvas}><FiMaximize2 size={13} /></button>
     </div>
 
-    {shareOpen && invite && <div className="canvas-share-popover"><div className="canvas-share-heading"><FiLink2 /><div><strong>一起画，同步此刻</strong><small>端到端加密 · 内容各自保存在浏览器</small></div><button onClick={() => setShareOpen(false)} title="关闭">×</button></div><p>将邀请链接发给对方。你需要保持此画布打开，对方才能实时加入。</p><div className="canvas-invite-row"><input readOnly value={inviteUrl(invite)} onFocus={event => event.target.select()} aria-label="共享邀请链接" /><button onClick={copyShare} title="复制邀请链接"><FiCopy /> 复制</button></div><span className="canvas-share-note">链接包含解密密钥，请只发给信任的人。关闭此画布后实时会话结束。</span>{['error', 'disconnected', 'decrypt-error'].includes(status.state) && <button className="canvas-retry-share" onClick={retryShare}>重新连接</button>}{isHost && <button className="canvas-stop-share" onClick={stopShare}>结束共享</button>}</div>}
+    {shareOpen && invite && <div className="canvas-share-popover"><div className="canvas-share-heading"><FiLink2 /><div><strong>一起画，同步此刻</strong><small>端到端加密 · 内容各自保存在浏览器</small></div><button onClick={() => setShareOpen(false)} title="关闭">×</button></div><p>将邀请链接发给对方。你需要保持此画布打开，对方才能实时加入。</p><div className="canvas-invite-row"><input readOnly value={inviteUrl(invite)} onFocus={event => event.target.select()} aria-label="共享邀请链接" /><button onClick={copyShare} title="复制邀请链接"><FiCopy /> 复制</button></div><span className="canvas-share-note">链接包含解密密钥，请只发给信任的人。关闭此画布后实时会话结束。</span>{['error', 'disconnected', 'decrypt-error'].includes(status.state) && <button className="canvas-retry-share" onClick={retryShare}>重新连接</button>}{isHost && <button className="canvas-stop-share" disabled={shareBusy} onClick={stopShare}>结束共享</button>}</div>}
     {notice && <div className="canvas-notice" role="status">{notice}</div>}
-    {!ready && <div className="canvas-loading">正在打开本地画布…</div>}
   </div>;
 }

@@ -1,3 +1,5 @@
+import { editorTaskLine, readCanvasTask } from './tasks';
+
 export const CANVAS_FONTS = [
   { label: '系统黑体', value: 'system', family: '"PingFang SC", "Microsoft YaHei UI", sans-serif' },
   { label: '思源宋体', value: 'noto-serif', family: '"Noto Serif SC", serif' },
@@ -64,7 +66,7 @@ export function wrapCanvasText(text, fontSize, font, maxWidth) {
   const lines = [];
   for (const paragraph of paragraphs) {
     let current = '';
-    for (const chunk of paragraph.match(/\S+|\s+/gu) || []) {
+    for (const chunk of paragraph.match(/\S+(?:\u00a0\S+)*|\s+/gu) || []) {
       if (context.measureText(current + chunk).width <= maxWidth) {
         current += chunk;
         continue;
@@ -103,19 +105,27 @@ export function mergeElements(current, incoming) {
   return Array.from(map.values());
 }
 
+export function layoutCanvasText(element) {
+  const fontSize = element.fontSize || 28;
+  const lineStep = fontSize * (element.lineHeight || 1.4);
+  const context = textMeasureContext(fontSize, element.font);
+  const lines = String(element.text || '').split('\n').flatMap((paragraph, index) => {
+    const task = readCanvasTask(paragraph);
+    const source = task ? editorTaskLine(task.text, task.checked) : paragraph;
+    const rows = wrapCanvasText(source, fontSize, element.font, element.wrapWidth);
+    return rows.map((row, rowIndex) => {
+      const width = context.measureText(row || ' ').width;
+      if (!task || rowIndex !== rows.length - 1) return { text: row, width, checked: task?.checked };
+      const markerWidth = context.measureText(row.slice(-1)).width;
+      return { text: row.slice(0, -1).trimEnd(), width, markerWidth, checked: task.checked, task: { ...task, index } };
+    });
+  });
+  const naturalWidth = lines.reduce((width, line) => Math.max(width, line.width), 80);
+  return { x: element.x, y: element.y, w: element.wrapWidth || naturalWidth, h: lines.length * lineStep, fontSize, lineStep, lines };
+}
+
 export function elementBounds(element) {
-  if (element.type === 'text') {
-    const fontSize = element.fontSize || 28;
-    const lines = wrapCanvasText(element.text, fontSize, element.font, element.wrapWidth);
-    const context = textMeasureContext(fontSize, element.font);
-    const naturalWidth = Math.max(80, ...lines.map(line => context.measureText(line || ' ').width));
-    return {
-      x: element.x,
-      y: element.y,
-      w: element.wrapWidth || naturalWidth,
-      h: lines.length * fontSize * (element.lineHeight || 1.4),
-    };
-  }
+  if (element.type === 'text') return layoutCanvasText(element);
   if (element.type === 'pen') {
     const xs = element.points?.map(point => point[0]) || [element.x];
     const ys = element.points?.map(point => point[1]) || [element.y];

@@ -112,6 +112,34 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
+export async function withWriteTransaction(names, operation) {
+  const db = await openDb();
+  const transaction = db.transaction(names, 'readwrite');
+  const completion = new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error || new Error('本地数据库写入已中止'));
+  });
+  const stores = Object.fromEntries(names.map(name => {
+    const objectStore = transaction.objectStore(name);
+    return [name, {
+      get: key => requestToPromise(objectStore.get(key)),
+      getAll: () => requestToPromise(objectStore.getAll()),
+      put: value => requestToPromise(objectStore.put(value)),
+      delete: key => requestToPromise(objectStore.delete(key)),
+    }];
+  }));
+
+  try {
+    const result = await operation(stores);
+    await completion;
+    return result;
+  } catch (error) {
+    try { transaction.abort(); } catch { /* Transaction already finished. */ }
+    await completion.catch(() => {});
+    throw error;
+  }
+}
+
 export async function getRecord(name, key) {
   return requestToPromise((await store(name)).get(key));
 }
